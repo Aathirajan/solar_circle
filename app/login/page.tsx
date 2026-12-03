@@ -1,0 +1,26 @@
+'use client';
+import { useState } from 'react';
+import { browserClient } from '@/lib/supabase/browser';
+
+export default function Login() {
+  const [email, setEmail] = useState(''); const [sent, setSent] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
+  async function send(e: React.FormEvent) {
+    e.preventDefault(); setErr(''); setBusy(true);
+    const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
+    const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/callback` } });
+    setBusy(false); if (error) setErr(error.message); else setSent(true);
+  }
+  return (
+    <main className="wrap band" style={{ maxWidth: 560 }}>
+      <h1 style={{ fontSize: 36 }}>Sign in</h1>
+      <p>We email you a sign-in link. Subscribers see every lead in their pincodes.</p>
+      {sent ? <p className="msg">Check {email} for the sign-in link.</p> : (
+        <form onSubmit={send} className="stack">
+          <label htmlFor="email">Work email</label>
+          <input id="email" type="email" required value={email} onChange={(e) => setEmail(e.target.value)} autoComplete="email" />
+          {err && <p className="err" role="alert">{err}</p>}
+          <button className="btn primary" disabled={busy}>{busy ? 'Sending…' : 'Email me a link'}</button>
+        </form>)}
+    </main>
+  );
+}
