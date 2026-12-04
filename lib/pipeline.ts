@@ -1,6 +1,10 @@
 import 'server-only';
 import { db } from './supabase/admin';
 
+/** Privileged worker trigger. Server only: reads the worker token via the
+ * service-role client. UI stage labels live in ./pipeline-stages (import-free)
+ * so client components can never drag this module into a browser bundle. */
+
 /** Wake the pipeline worker now instead of waiting for the next minute. */
 export async function pokeWorker() {
   const { data } = await db().from('pipeline_settings').select('value').eq('key', 'worker_token').single();
@@ -11,7 +15,4 @@ export async function pokeWorker() {
     });
   } catch { /* the worker keeps running after we stop waiting; cron also picks the job up within a minute */ }
 }
-export const STAGE_ORDER = ['udyam', 'grade', 'registry', 'estate', 'prelim', 'places', 'roofs', 'solar', 'finalize', 'stats', 'done'];
-export const STAGE_LABEL: Record<string, string> = { udyam: 'Fetching Udyam registrations', grade: 'Grading manufacturers', registry: 'Company register check',
-  estate: 'Estate match', prelim: 'Pre-grading', places: 'Google Maps checks', roofs: 'Roof matching', solar: 'Google Solar', finalize: 'Final grades',
-  stats: 'Updating pincode summary', done: 'Done' };
+

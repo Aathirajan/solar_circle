@@ -13,9 +13,16 @@ export default function Login() {
   const [email, setEmail] = useState(''); const [sent, setSent] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   async function send(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true);
-    const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
-    const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/callback` } });
-    setBusy(false); if (error) setErr(error.message); else setSent(true);
+    try {
+      const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
+      const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/callback` } });
+      if (error) setErr(error.message); else setSent(true);
+    } catch (err) {
+      // Misconfiguration (e.g. a secret key in the publishable variable) surfaces here, never as a silent hang.
+      setErr(err instanceof Error ? err.message : 'Could not start sign-in. Try again.');
+    } finally {
+      setBusy(false);
+    }
   }
   return (
     <main className="wrap band" style={{ maxWidth: 560 }}>

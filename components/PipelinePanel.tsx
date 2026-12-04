@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/supabase/admin';
 import { getViewer } from '@/lib/viewer';
-import { STAGE_ORDER, STAGE_LABEL } from '@/lib/pipeline';
+import { STAGE_ORDER, STAGE_LABEL } from '@/lib/pipeline-stages';
 import { num } from '@/lib/format';
 import { enqueue, retryJob, cancelJob, runNow, setCap } from '@/app/admin/pipeline-actions';
 

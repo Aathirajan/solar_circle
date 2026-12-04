@@ -10,7 +10,7 @@ import LeadBadges from '@/components/LeadBadges';
 import StatusPage from '@/components/StatusPage';
 import { db } from '@/lib/supabase/admin';
 import { enqueue } from '@/app/admin/pipeline-actions';
-import { STAGE_LABEL } from '@/lib/pipeline';
+import { STAGE_LABEL } from '@/lib/pipeline-stages';
 
 export const dynamic = 'force-dynamic';
 
