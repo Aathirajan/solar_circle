@@ -3,6 +3,7 @@ import { redirect } from 'next/navigation';
 import { getViewer } from '@/lib/viewer';
 import { db } from '@/lib/supabase/admin';
 import { inr } from '@/lib/format';
+import { inviteMember } from './actions';
 
 export const dynamic = 'force-dynamic';
 export default async function Account() {
@@ -10,6 +11,9 @@ export default async function Account() {
   if (!v.userId) redirect('/login');
   const subs = v.orgId ? (await db().from('subscriptions').select('pincode, seat, price_monthly, status, starts_on, ends_on, pincodes(corporation, tier)').eq('org_id', v.orgId).order('pincode')).data || [] : [];
   const reqs = v.userId ? (await db().from('reservation_requests').select('pincode, seat, company, status, created_at').eq('user_id', v.userId).order('created_at', { ascending: false }).limit(20)).data || [] : [];
+  const team = v.orgId ? (await db().from('members').select('email, role').eq('org_id', v.orgId).order('email')).data || [] : [];
+  const myRole = (team as { email: string; role: string }[]).find((m) => m.email === v.email)?.role;
+  const isOwner = myRole === 'owner' || v.isAdmin;
   return (
     <main className="wrap band">
       <h1 style={{ fontSize: 36 }}>{v.orgName || 'Your account'}</h1>
@@ -27,6 +31,21 @@ export default async function Account() {
           <tr key={s.pincode}><td><Link href={`/p/${s.pincode}`}>{s.pincode}</Link></td><td>{p?.corporation}</td><td>{p?.tier}</td><td>{s.seat}</td><td className="n">{inr(s.price_monthly)}</td><td>{s.status}</td><td>{s.starts_on}</td>
             <td><a className="btn small" href={`/api/export?pincode=${s.pincode}`}>CSV</a></td></tr>); })}
       </tbody></table></div>}
+      {v.orgId && <>
+        <h2 style={{ fontSize: 24, margin: '10px 0' }}>Team</h2>
+        <div className="scroll"><table><thead><tr><th>Email</th><th>Role</th></tr></thead><tbody>
+          {(team as { email: string; role: string }[]).map((m) => <tr key={m.email}><td>{m.email}{m.email === v.email ? ' (you)' : ''}</td><td>{m.role}</td></tr>)}
+        </tbody></table></div>
+        {isOwner ? (
+          <form action={inviteMember} className="stack" style={{ maxWidth: 480, marginTop: 12 }}>
+            <label htmlFor="iemail">Invite a teammate</label>
+            <input id="iemail" name="email" type="email" required placeholder="colleague@company.in" autoComplete="email" />
+            <label htmlFor="irole">Role</label>
+            <select id="irole" name="role" defaultValue="buyer"><option value="buyer">Buyer — browses subscribed leads</option><option value="admin">Admin — manages team and seats</option></select>
+            <button className="btn primary" style={{ justifySelf: 'start' }}>Send invite</button>
+          </form>
+        ) : <p className="note">Only the workspace owner can invite teammates{myRole ? ` (you are ${myRole})` : ''}.</p>}
+      </>}
     </main>
   );
 }
