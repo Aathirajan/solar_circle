@@ -17,7 +17,30 @@
 -- --------------------------------------------------------------------------
 -- SECTION A — fixtures (run once).
 -- Creates org A + org B, memberships, seats, and requests.
+-- All four INSERTs below run in ONE transaction: any failure (wrong order,
+-- missing table, constraint) rolls everything back, so a rerun always
+-- starts clean and a missing org can never strand a member INSERT.
 -- --------------------------------------------------------------------------
+
+-- Pre-flight (read-only): the test users must not already have member rows —
+-- first login auto-creates unlinked buyer rows that would collide on the
+-- user_id unique constraint. Expect 0 rows. If unlinked leftovers from an
+-- earlier run appear, remove them with the commented DELETE, then rerun.
+SELECT user_id, org_id, email, role FROM public.members
+WHERE user_id IN (
+  '426a597d-4760-4275-a340-db9a07189267',
+  'ea46176f-6b12-4a32-bb75-30d1ca76b31a'
+);
+-- DELETE FROM public.members
+-- WHERE user_id IN (
+--   '426a597d-4760-4275-a340-db9a07189267',
+--   'ea46176f-6b12-4a32-bb75-30d1ca76b31a'
+-- ) AND org_id IS NULL;
+
+-- Role 'owner' below is the canary for migration 08: the dashboard-era
+-- CHECK (admin/buyer only) rejects it. If this INSERT fails on a CHECK
+-- violation, stop — 08 is not applied on this database.
+BEGIN;
 
 INSERT INTO public.organizations (id, name, phone, gstin)
 VALUES
@@ -58,6 +81,8 @@ VALUES
    '641002', 'shared', 'MATRIX B CO', 'B Tester',
    '+910000000002', 'matrix-b@example.invalid',
    'ea46176f-6b12-4a32-bb75-30d1ca76b31a', 'new');
+
+COMMIT;
 
 -- Sanity: run as SQL editor's privileged role. Expect 2 and 2.
 SELECT count(*) AS orgs
