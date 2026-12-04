@@ -36,6 +36,9 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
   // get aggregates, prices and the reserve path, but no lead rows at all.
   const [leads, roofs] = await Promise.all([full ? pincodeLeads(pincode, 500) : Promise.resolve([]), pincodeRoofs(pincode)]);
   const lastJob = v.isAdmin ? (await db().from('pipeline_queue').select('id, status, stage, finished_at, updated_at').eq('pincode', pincode).order('created_at', { ascending: false }).limit(1)).data?.[0] : null;
+  const { data: seats } = await db().from('subscriptions').select('seat').eq('pincode', pincode).eq('status', 'active');
+  const exclusiveTaken = (seats || []).some((x) => x.seat === 'exclusive');
+  const sharedTaken = (seats || []).filter((x) => x.seat === 'shared').length;
   const leadPoints = leads.filter((l) => l.roof_lat && l.roof_lng).map((l) => ({
     id: 'l' + l.lead_id, lat: l.roof_lat!, lng: l.roof_lng!, color: GRADE_COLOR[l.satellite_grade || ''] || '#1747d1', radius: 7 + Math.min(10, Math.sqrt((l.planning_kwp || 0) / 40)),
     label: l.enterprise_name || 'Lead', sub: `${num(l.roof_sqft)} sq ft · ${num(l.planning_kwp)} kWp`, href: `/leads/${l.lead_id}` }));
@@ -50,6 +53,7 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
       <div className="packhead">
         <div><h1>{p.pincode} · {p.corporation} <span className={`tier t-${p.tier}`}>{p.tier}</span>{full && !v.isAdmin && <span className="tier t-own">Subscribed</span>}</h1><p className="note">{p.post_offices}</p></div>
         <div className="buy"><div className="bigprice">{inr(p.price_exclusive)}<small>/month exclusive</small></div><div className="bigprice" style={{ fontSize: 20 }}>{inr(p.price_shared)}<small>/month shared seat</small></div>
+          <p className="note">{exclusiveTaken ? 'Exclusive seat taken — shared seats closed on this pincode.' : sharedTaken >= 3 ? 'All 3 shared seats taken.' : sharedTaken > 0 ? `${sharedTaken} of 3 shared seats taken — reserve before it fills.` : 'Available now — exclusive or shared.'}</p>
           {!full && <a className="btn primary" href="#reserve">Reserve territory</a>}
           {full && <a className="btn" href={`/api/export?pincode=${p.pincode}`}>Download leads (CSV)</a>}</div>
       </div>

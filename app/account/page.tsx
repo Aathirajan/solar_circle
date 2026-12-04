@@ -9,11 +9,19 @@ export default async function Account() {
   const v = await getViewer();
   if (!v.userId) redirect('/login');
   const subs = v.orgId ? (await db().from('subscriptions').select('pincode, seat, price_monthly, status, starts_on, ends_on, pincodes(corporation, tier)').eq('org_id', v.orgId).order('pincode')).data || [] : [];
+  const reqs = v.userId ? (await db().from('reservation_requests').select('pincode, seat, company, status, created_at').eq('user_id', v.userId).order('created_at', { ascending: false }).limit(20)).data || [] : [];
   return (
     <main className="wrap band">
       <h1 style={{ fontSize: 36 }}>{v.orgName || 'Your account'}</h1>
       <p className="note">Signed in as {v.email}{v.isAdmin ? ' · admin' : ''}</p>
       {!v.orgId && !v.isAdmin && <p>Your email is not linked to a subscribing company yet. Once your subscription is set up, your pincodes appear here.</p>}
+      {reqs.length > 0 && <>
+        <h2 style={{ fontSize: 24, margin: '10px 0' }}>Your reservation requests</h2>
+        <div className="scroll"><table><thead><tr><th>When</th><th>Pincode</th><th>Seat</th><th>Status</th></tr></thead><tbody>
+          {reqs.map((r) => <tr key={`${r.pincode}-${r.created_at}`}><td>{new Date(r.created_at).toLocaleDateString('en-IN')}</td><td><Link href={`/p/${r.pincode}`}>{r.pincode}</Link></td><td>{r.seat}</td><td>{r.status === 'new' ? 'Received — we will call you back' : r.status}</td></tr>)}
+        </tbody></table></div>
+        <p className="note">New requests are reviewed by our team before seats are granted. We usually respond within one working day.</p>
+      </>}
       {subs.length > 0 && <div className="scroll"><table><thead><tr><th>Pincode</th><th>City</th><th>Tier</th><th>Seat</th><th className="n">₹/month</th><th>Status</th><th>Since</th><th></th></tr></thead><tbody>
         {subs.map((s) => { const p = s.pincodes as unknown as { corporation: string; tier: string } | null; return (
           <tr key={s.pincode}><td><Link href={`/p/${s.pincode}`}>{s.pincode}</Link></td><td>{p?.corporation}</td><td>{p?.tier}</td><td>{s.seat}</td><td className="n">{inr(s.price_monthly)}</td><td>{s.status}</td><td>{s.starts_on}</td>

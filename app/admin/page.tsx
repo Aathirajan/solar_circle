@@ -46,12 +46,12 @@ export default async function Admin() {
           <form action={createOrg} className="stack"><label htmlFor="oname">New company</label><input id="oname" name="name" required /><input name="phone" placeholder="Phone" /><input name="gstin" placeholder="GSTIN" /><button className="btn">Add company</button></form>
           <form action={addMember} className="stack" style={{ marginTop: 16 }}><label htmlFor="memail">Link a person</label><input id="memail" name="email" type="email" placeholder="Their work email" required />
             <select name="org" required>{(orgs.data || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select><button className="btn">Link and invite</button></form>
-          <p className="note">{(members.data || []).filter((m) => m.org_id).map((m) => `${m.email} → ${orgName.get(m.org_id)}`).join(' · ') || 'Nobody linked yet.'}</p>
+          <p className="note">{(members.data || []).filter((m) => m.org_id).map((m) => `${m.email} (${m.role}) → ${orgName.get(m.org_id)}`).join(' · ') || 'Nobody linked yet.'}</p>
         </section>
         <section className="panel"><h2>Grant a seat</h2>
           <form action={grantSeat} className="stack"><select name="org" required>{(orgs.data || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
             <input name="pincode" placeholder="Pincode" pattern="\d{6}" required /><select name="seat"><option value="exclusive">Exclusive</option><option value="shared">Shared (max 3)</option></select><button className="btn primary">Grant</button></form>
-          <p className="note">Price is taken from the pincode. An exclusive seat blocks shared ones, and the database refuses a second exclusive.</p>
+          <p className="note">Price is taken from the pincode. An exclusive seat blocks shared ones and vice versa; at most three shared seats per pincode.</p>
         </section>
       </div>
 
