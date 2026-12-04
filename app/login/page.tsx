@@ -1,6 +1,13 @@
 'use client';
-import { useState } from 'react';
+import { Suspense, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import { browserClient } from '@/lib/supabase/browser';
+
+function AuthError() {
+  const failed = useSearchParams().get('e') === 'auth';
+  if (!failed) return null;
+  return <p className="err" role="alert">That sign-in link did not work — it may have expired or already been used. Enter your email below for a fresh one.</p>;
+}
 
 export default function Login() {
   const [email, setEmail] = useState(''); const [sent, setSent] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
@@ -14,6 +21,7 @@ export default function Login() {
     <main className="wrap band" style={{ maxWidth: 560 }}>
       <h1 style={{ fontSize: 36 }}>Sign in</h1>
       <p>We email you a sign-in link. Subscribers see every lead in their pincodes.</p>
+      <Suspense><AuthError /></Suspense>
       {sent ? <p className="msg">Check {email} for the sign-in link.</p> : (
         <form onSubmit={send} className="stack">
           <label htmlFor="email">Work email</label>

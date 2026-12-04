@@ -44,8 +44,27 @@ returns boolean language sql stable security definer set search_path = '' as $$
   );
 $$;
 
+-- Execution rights: unlike the pipeline functions in 03_pipeline.sql (service
+-- role only), these helpers MUST be callable by the authenticated role,
+-- because future RLS policies evaluate as the calling user. They stay safe
+-- under PUBLIC/anon callers: with no session, auth.uid() is null and both
+-- return false. Revoke the blanket PUBLIC grant for hygiene, keep the two
+-- roles that legitimately need them.
+revoke execute on function public.is_org_member(uuid) from public;
+revoke execute on function public.has_org_role(uuid, text) from public;
+grant execute on function public.is_org_member(uuid) to authenticated, service_role;
+grant execute on function public.has_org_role(uuid, text) to authenticated, service_role;
+
 -- Platform guard, documented not enforced here: the existing platform admin
 -- row has org_id IS NULL and role 'admin'. No migration in any phase may
 -- auto-assign it to an organization, and no org-level 'admin' role value
 -- may be treated as platform authority — see lib/authz.ts
 -- requirePlatformAdmin(), which is the only gate until tenant RLS lands.
+--
+-- Review notes (draft author, reconciled against repo 01/03/05/06):
+-- naming matches existing sc_-less table style (pipeline_queue, audit_log
+-- reads as infrastructure, not product); no foreign keys, so no dependency
+-- beyond public.members existing; RLS posture identical to current tables
+-- (enabled, no policies: service-role writes only); auth.uid() is
+-- schema-qualified so the empty search_path cannot hijack it; audit_log has
+-- no reader function by design — admin reads go through app code gates.
