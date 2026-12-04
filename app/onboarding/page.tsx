@@ -1,0 +1,32 @@
+import Link from 'next/link';
+import { redirect } from 'next/navigation';
+import { getViewer } from '@/lib/viewer';
+import { createMyOrg } from './actions';
+
+export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Set up your company · SolarCircle', robots: { index: false, follow: false } };
+
+/** First-run workspace setup: one company profile, then straight to the account. */
+export default async function Onboarding() {
+  const v = await getViewer();
+  if (!v.userId) redirect('/login');
+  if (v.isAdmin) redirect('/admin');
+  if (v.orgId) redirect('/account');
+  return (
+    <main className="wrap band" style={{ maxWidth: 640 }}>
+      <p><Link href="/account">← Back</Link></p>
+      <h1 style={{ fontSize: 36 }}>Set up your company</h1>
+      <p>One profile is enough to get started. You can reserve territory and invite teammates right after.</p>
+      <form action={createMyOrg} className="stack">
+        <label htmlFor="name">Company name</label>
+        <input id="name" name="name" required maxLength={200} autoComplete="organization" placeholder="Sunpeak Solar Pvt Ltd" />
+        <label htmlFor="phone">Phone (optional)</label>
+        <input id="phone" name="phone" inputMode="tel" autoComplete="tel" placeholder="+91 98400 12345" />
+        <label htmlFor="gstin">GSTIN (optional)</label>
+        <input id="gstin" name="gstin" maxLength={15} inputMode="text" placeholder="33ABCDE1234F1Z5" />
+        <button className="btn primary" type="submit">Create workspace</button>
+      </form>
+      <p className="note">You become the workspace owner. Owners can invite teammates and manage seats.</p>
+    </main>
+  );
+}

@@ -14,7 +14,7 @@ export default async function Account() {
     <main className="wrap band">
       <h1 style={{ fontSize: 36 }}>{v.orgName || 'Your account'}</h1>
       <p className="note">Signed in as {v.email}{v.isAdmin ? ' · admin' : ''}</p>
-      {!v.orgId && !v.isAdmin && <p>Your email is not linked to a subscribing company yet. Once your subscription is set up, your pincodes appear here.</p>}
+      {!v.orgId && !v.isAdmin && <p>Your workspace is not set up yet. <Link href="/onboarding" className="btn primary" style={{ marginLeft: 8 }}>Set up your company</Link></p>}
       {reqs.length > 0 && <>
         <h2 style={{ fontSize: 24, margin: '10px 0' }}>Your reservation requests</h2>
         <div className="scroll"><table><thead><tr><th>When</th><th>Pincode</th><th>Seat</th><th>Status</th></tr></thead><tbody>
