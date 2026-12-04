@@ -1,10 +1,17 @@
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { db } from '@/lib/supabase/admin';
+import { getViewer } from '@/lib/viewer';
 import { STAGE_ORDER, STAGE_LABEL } from '@/lib/pipeline';
 import { num } from '@/lib/format';
 import { enqueue, retryJob, cancelJob, runNow, setCap } from '@/app/admin/pipeline-actions';
 
 export default async function PipelinePanel() {
+  // Defense in depth: the admin page gates on isAdmin before rendering, but
+  // this panel issues its own privileged queue/cap queries, so it re-checks
+  // rather than trusting every future caller to gate first.
+  const v = await getViewer();
+  if (!v.isAdmin) redirect('/account');
   const month = new Date(Date.now() + 5.5 * 3600e3).toISOString().slice(0, 7);
   const [jobs, caps, usage, due] = await Promise.all([
     db().from('pipeline_queue').select('id, pincode, status, stage, progress, error, requested_by, created_at, updated_at, finished_at, log').order('created_at', { ascending: false }).limit(25),

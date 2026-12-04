@@ -6,8 +6,22 @@ export async function GET(req: NextRequest) {
   const code = url.searchParams.get('code');
   const tokenHash = url.searchParams.get('token_hash');
   const type = url.searchParams.get('type');
-  const sb = await authClient();
-  if (code) await sb.auth.exchangeCodeForSession(code);
-  else if (tokenHash && type) await sb.auth.verifyOtp({ token_hash: tokenHash, type: type as 'email' | 'magiclink' });
+  try {
+    const sb = await authClient();
+    if (code) {
+      const { error } = await sb.auth.exchangeCodeForSession(code);
+      if (error) throw error;
+    } else if (tokenHash && (type === 'email' || type === 'magiclink')) {
+      const { error } = await sb.auth.verifyOtp({ token_hash: tokenHash, type });
+      if (error) throw error;
+    } else {
+      throw new Error('sign-in link is missing its code');
+    }
+  } catch (e) {
+    // Loud on purpose: a failed exchange otherwise lands the EPC on a bare
+    // login screen with no explanation of what went wrong.
+    console.error(`auth callback failed: ${e instanceof Error ? e.message : e}`);
+    return NextResponse.redirect(new URL('/login?e=auth', url.origin));
+  }
   return NextResponse.redirect(new URL('/account', url.origin));
 }

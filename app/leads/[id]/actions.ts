@@ -18,7 +18,8 @@ export async function submitVerification(f: FormData) {
   if (!l || !canSeePincode(v, l.pincode)) throw new Error('not subscribed to this pincode');
   const verdict = s(f, 'verdict');
   if (!['has_solar', 'no_solar', 'unclear'].includes(verdict)) redirect(`/leads/${id}?v=err`);
-  const seen = s(f, 'imagery_seen_on').slice(0, 7) || null;
+  const seenRaw = s(f, 'imagery_seen_on');
+  const seen = /^\d{4}-(0[1-9]|1[0-2])$/.test(seenRaw) ? seenRaw : null;
   const mapLink = s(f, 'map_link').slice(0, 500) || null;
   if (mapLink && !/^https?:\/\//i.test(mapLink)) redirect(`/leads/${id}?v=err`);
   const { error } = await db().from('lead_verifications').insert({

@@ -2,6 +2,7 @@
 import { headers } from 'next/headers';
 import { db } from '@/lib/supabase/admin';
 import { getViewer } from '@/lib/viewer';
+import { isEmail } from '@/lib/authz';
 
 export type ReserveState = { ok?: boolean; error?: string };
 const MAX_PER_IP_PER_DAY = 5;
@@ -27,6 +28,7 @@ export async function reserve(_: ReserveState, f: FormData): Promise<ReserveStat
   if (s('website', 200)) return { ok: true }; // honeypot: bots fill it, humans never see it
   const pincode = s('pincode', 6), company = s('company'), contact = s('contact'), phone = s('phone', 20), email = s('email'), seat = s('seat', 10), message = s('message', 1000);
   if (!/^\d{6}$/.test(pincode) || !company || !contact || !/^[+\d][\d\s-]{6,18}$/.test(phone)) return { error: 'Fill in company, name and a valid phone number.' };
+  if (email && !isEmail(email)) return { error: 'That email address does not look valid — fix it or leave it blank.' };
   const ip = ((await headers()).get('x-forwarded-for') || '').split(',')[0].trim().slice(0, 45) || 'unknown';
   if (await overLimit(ip)) return { error: 'Too many requests from your network today. Call us instead and we will set it up.' };
   const v = await getViewer();
