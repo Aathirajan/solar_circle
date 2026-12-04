@@ -29,6 +29,13 @@ export const getViewer = cache(async (): Promise<Viewer> => {
     let { data: m } = (await db().from('members').select('role, org_id, organizations(name)').eq('user_id', user.id).maybeSingle()) as { data: M | null };
     if (!m) {
       const role = adminEmails().includes(email) ? 'admin' : 'buyer';
+      // NOTE: select-then-insert races under concurrent first logins because
+      // the repository does not establish a unique constraint on
+      // members.user_id (07_schema_snapshot.sql omits keys by design; the
+      // members table itself is dashboard-created). Required before hardening:
+      // confirm the live constraint in the dashboard, then switch this to
+      // insert-on-conflict-do-nothing + reselect. Do not add the constraint
+      // blindly, and never auto-assign the existing org_id-NULL admin row.
       await db().from('members').insert({ user_id: user.id, email, role });
       m = { role, org_id: null, organizations: null };
     }
