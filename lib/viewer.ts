@@ -4,31 +4,64 @@ import { authClient } from './supabase/server';
 import { db } from './supabase/admin';
 
 export type Viewer = {
-  userId: string | null; email: string | null; isAdmin: boolean;
-  orgId: string | null; orgName: string | null; pincodes: Set<string>;
+  userId: string | null;
+  email: string | null;
+  isAdmin: boolean;
+  orgId: string | null;
+  orgName: string | null;
+  pincodes: Set<string>;
 };
 
-const adminEmails = () => (process.env.ADMIN_EMAILS || '').split(',').map((e) => e.trim().toLowerCase()).filter(Boolean);
+const adminEmails = () =>
+  (process.env.ADMIN_EMAILS || '')
+    .split(',')
+    .map((e) => e.trim().toLowerCase())
+    .filter(Boolean);
 
 /** Who is looking, and which pincodes they have paid for. One lookup per request.
  * Never throws: the root layout renders the navbar from this, so any auth/DB
  * outage must fall back to a logged-out viewer instead of 500ing every page. */
 export const getViewer = cache(async (): Promise<Viewer> => {
-  const empty: Viewer = { userId: null, email: null, isAdmin: false, orgId: null, orgName: null, pincodes: new Set() };
+  const empty: Viewer = {
+    userId: null,
+    email: null,
+    isAdmin: false,
+    orgId: null,
+    orgName: null,
+    pincodes: new Set(),
+  };
+
   let user: { id: string; email?: string | null } | null = null;
+
   try {
     ({ data: { user } } = await (await authClient()).auth.getUser());
   } catch (e) {
-    console.error(`auth lookup failed: ${e instanceof Error ? e.message : e}`);
+    console.error(
+      `auth lookup failed: ${e instanceof Error ? e.message : e}`
+    );
     return empty;
   }
+
   if (!user) return empty;
+
   const email = (user.email || '').toLowerCase();
+
   try {
-    type M = { role: string; org_id: string | null; organizations?: unknown };
-    let { data: m } = (await db().from('members').select('role, org_id, organizations(name)').eq('user_id', user.id).maybeSingle()) as { data: M | null };
+    type M = {
+      role: string;
+      org_id: string | null;
+      organizations?: unknown;
+    };
+
+    let { data: m } = (await db()
+      .from('members')
+      .select('role, org_id, organizations(name)')
+      .eq('user_id', user.id)
+      .maybeSingle()) as { data: M | null };
+
     if (!m) {
       const role = adminEmails().includes(email) ? 'admin' : 'buyer';
+
       // NOTE: select-then-insert races under concurrent first logins because
       // the repository does not establish a unique constraint on
       // members.user_id (07_schema_snapshot.sql omits keys by design; the
@@ -36,23 +69,62 @@ export const getViewer = cache(async (): Promise<Viewer> => {
       // confirm the live constraint in the dashboard, then switch this to
       // insert-on-conflict-do-nothing + reselect. Do not add the constraint
       // blindly, and never auto-assign the existing org_id-NULL admin row.
-      await db().from('members').insert({ user_id: user.id, email, role });
-      m = { role, org_id: null, organizations: null };
+      await db()
+        .from('members')
+        .insert({ user_id: user.id, email, role });
+
+      m = {
+        role,
+        org_id: null,
+        organizations: null,
+      };
     }
-    const isAdmin = m!.role === 'admin' || adminEmails().includes(email);
+
+    // Platform admin authority is separate from organization-level roles.
+    const isAdmin =
+      (m!.role === 'admin' && m!.org_id === null) ||
+      adminEmails().includes(email);
+
     const pincodes = new Set<string>();
+
     if (m!.org_id) {
-      const { data: subs } = await db().from('subscriptions').select('pincode').eq('org_id', m!.org_id).eq('status', 'active');
+      const { data: subs } = await db()
+        .from('subscriptions')
+        .select('pincode')
+        .eq('org_id', m!.org_id)
+        .eq('status', 'active');
+
       subs?.forEach((s) => pincodes.add(s.pincode));
     }
-    const org = (m as unknown as { organizations?: { name?: string } | null }).organizations;
-    return { userId: user.id, email, isAdmin, orgId: m!.org_id, orgName: org?.name ?? null, pincodes };
+
+    const org = (
+      m as unknown as {
+        organizations?: { name?: string } | null;
+      }
+    ).organizations;
+
+    return {
+      userId: user.id,
+      email,
+      isAdmin,
+      orgId: m!.org_id,
+      orgName: org?.name ?? null,
+      pincodes,
+    };
   } catch (e) {
     // Signed in, but the membership lookup failed: still render the navbar,
     // just without org/seat data, instead of breaking every page.
-    console.error(`viewer lookup failed for ${email}: ${e instanceof Error ? e.message : e}`);
-    return { ...empty, userId: user.id, email };
+    console.error(
+      `viewer lookup failed for ${email}: ${e instanceof Error ? e.message : e}`
+    );
+
+    return {
+      ...empty,
+      userId: user.id,
+      email,
+    };
   }
 });
 
-export const canSeePincode = (v: Viewer, pin: string) => v.isAdmin || v.pincodes.has(pin);
+export const canSeePincode = (v: Viewer, pin: string) =>
+  v.isAdmin || v.pincodes.has(pin);
