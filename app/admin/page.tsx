@@ -5,6 +5,7 @@ import { db } from '@/lib/supabase/admin';
 import { inr, num } from '@/lib/format';
 import { createOrg, addMember, grantSeat, endSeat, setRequestStatus } from './actions';
 import PipelinePanel from '@/components/PipelinePanel';
+import ConfirmButton from '@/components/ConfirmButton';
 
 export const dynamic = 'force-dynamic';
 export default async function Admin() {
@@ -58,7 +59,7 @@ export default async function Admin() {
       <h2 style={{ fontSize: 24, margin: '28px 0 10px' }}>Active seats</h2>
       <div className="scroll"><table><thead><tr><th>Pincode</th><th>Company</th><th>Seat</th><th className="n">₹/month</th><th>Since</th><th></th></tr></thead><tbody>
         {(subs.data || []).map((s) => <tr key={s.id}><td><Link href={`/p/${s.pincode}`}>{s.pincode}</Link></td><td>{orgName.get(s.org_id)}</td><td>{s.seat}</td><td className="n">{inr(s.price_monthly)}</td><td>{s.starts_on}</td>
-          <td><form action={endSeat}><input type="hidden" name="id" value={s.id} /><button className="btn small">End</button></form></td></tr>)}
+          <td><form action={endSeat}><input type="hidden" name="id" value={s.id} /><ConfirmButton small label="End" message="End seat?" /></form></td></tr>)}
         {!subs.data?.length && <tr><td colSpan={6}>No active seats.</td></tr>}</tbody></table></div>
 
       <PipelinePanel />
