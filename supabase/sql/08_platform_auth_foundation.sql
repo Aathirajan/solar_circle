@@ -1,13 +1,21 @@
 -- ============================================================================
 -- 08_platform_auth_foundation.sql — Phase 1A multi-tenant security foundation
--- Status: AUTHORED, NOT APPLIED. Preview-first; see header gates.
+-- Status: CORRECTED, NOT APPLIED. Preview-first; see header gates.
+-- Run ONLY against preview ref sdqviulivyswrasldkgs. Never against production
+-- ref ocxlnsubntsrmexxpqwr.
 --
 -- APPLY GATES (all must pass before running against preview, let alone prod):
---  1. Target verified as preview ref sdqviulivyswrasldkgs (independent check).
+--  1. Target verified as preview ref sdqviulivyswrasldkgs (independent check:
+--     confirm the dashboard project context AND select current_setting(
+--     'request.jwt.claim.sub', true) is empty / check the project URL).
 --  2. Dashboard verification of live members/organizations/subscriptions
 --     keys and policies (Gate C) reconciled against this file.
---  3. Production backup verified. Never run against production project
---     ocxlnsubntsrmexxpqwr.
+--  3. Production backup verified.
+--
+-- ATOMICITY: the whole file runs in one transaction. Any failure rolls back
+-- everything, so the database can never be left half-migrated. Rerunning
+-- after a failure is safe: every section is idempotent (DROP-then-ADD,
+-- CREATE OR REPLACE, IF NOT EXISTS, conditional constraint creation).
 --
 -- DESIGN (see blueprint: shared corpus vs private tenant data)
 --  Shared solar intelligence (pincodes, msme_leads, roofs, google_place_checks,
@@ -23,6 +31,8 @@
 --  INSERT/UPDATE/DELETE policy: writes without a policy are denied, so all
 --  writes must keep flowing through authorized Server Actions.
 -- ============================================================================
+
+BEGIN;
 
 -- --------------------------------------------------------------------------
 -- 0. Tenant tables must exist. Preview restores intentionally excluded
@@ -52,6 +62,7 @@ END $$;
 --    (manages members except owners, views seats), buyer (reads subscribed
 --    content). Rerunnable: DROP first so definition updates apply cleanly.
 -- --------------------------------------------------------------------------
+-- Pre-checks fail fast with named causes instead of cryptic ADD failures.
 DO $$
 BEGIN
   IF EXISTS (
@@ -60,9 +71,32 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'members.role holds values outside (owner, admin, buyer); reconcile before applying';
   END IF;
+  IF EXISTS (
+    SELECT 1 FROM public.members
+    WHERE NOT ((org_id IS NULL AND role IN ('admin', 'buyer'))
+            OR (org_id IS NOT NULL AND role IN ('owner', 'admin', 'buyer')))
+  ) THEN
+    RAISE EXCEPTION 'members rows violate the platform-separation rule (admin/buyer unlinked, or owner/admin/buyer linked); reconcile before applying';
+  END IF;
 END $$;
 
-ALTER TABLE public.members DROP CONSTRAINT IF EXISTS members_role_check;
+-- Replace the role model by CONTENT, not by name: the dashboard-era CHECK
+-- (observed as members_role_check on admin/buyer only) is dropped along
+-- with any other role-mentioning CHECK, whatever it is called. Rerunning
+-- drops this section's own canonical constraints first, then recreates
+-- them, so definition updates apply cleanly.
+DO $$
+DECLARE r record;
+BEGIN
+  -- \y is a word boundary: matches the role column, not e.g. 'enrollment'.
+  FOR r IN SELECT conname FROM pg_constraint
+           WHERE conrelid = 'public.members'::regclass AND contype = 'c'
+             AND pg_get_constraintdef(oid) ~* '\yrole\y'
+  LOOP
+    EXECUTE format('ALTER TABLE public.members DROP CONSTRAINT %I', r.conname);
+  END LOOP;
+END $$;
+
 ALTER TABLE public.members
   ADD CONSTRAINT members_role_check CHECK (role IN ('owner', 'admin', 'buyer'));
 
@@ -70,7 +104,6 @@ ALTER TABLE public.members
 -- lib/viewer.ts on first sign-in). They must keep working, so the check
 -- permits admin-NULL (platform), buyer-NULL (unlinked) and any role with an
 -- org. Platform authority stays admin-NULL-only in getViewer().isAdmin.
-ALTER TABLE public.members DROP CONSTRAINT IF EXISTS members_platform_separation_check;
 ALTER TABLE public.members
   ADD CONSTRAINT members_platform_separation_check CHECK (
     (org_id IS NULL AND role IN ('admin', 'buyer')) OR
@@ -105,11 +138,14 @@ BEGIN
   IF v_attnum IS NULL THEN
     RAISE EXCEPTION 'public.members.user_id column missing; reconcile the dashboard schema before applying 08';
   END IF;
+  -- NOTE: int2vector uses 0-based subscripting; indnatts = 1 pins this to
+  -- single-column indexes so a composite unique cannot masquerade as coverage.
   SELECT EXISTS (
     SELECT 1 FROM pg_index i
     WHERE i.indrelid = 'public.members'::regclass
       AND i.indisunique
-      AND i.indkey = ARRAY[v_attnum]
+      AND i.indnatts = 1
+      AND i.indkey[0] = v_attnum
       AND i.indpred IS NULL
   ) INTO v_covered;
   IF NOT v_covered THEN
@@ -163,7 +199,16 @@ ALTER TABLE public.audit_log ENABLE ROW LEVEL SECURITY;
 CREATE INDEX IF NOT EXISTS audit_log_org_time ON public.audit_log (org_id, created_at DESC);
 
 -- --------------------------------------------------------------------------
--- 5. Organization-aware read policies for tenant-owned data.
+-- 5. Enforce RLS explicitly (idempotent) instead of assuming dashboard state,
+--    then install the organization-aware read policies.
+-- --------------------------------------------------------------------------
+ALTER TABLE public.organizations ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.members ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.subscriptions ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.reservation_requests ENABLE ROW LEVEL SECURITY;
+
+-- --------------------------------------------------------------------------
+-- 6. Organization-aware read policies for tenant-owned data.
 --    - Authenticated users read rows of organizations they belong to.
 --    - No INSERT/UPDATE/DELETE policy: authenticated writes are denied by
 --      default and must keep flowing through authorized Server Actions.
@@ -189,7 +234,11 @@ CREATE POLICY subscriptions_org_read ON public.subscriptions
 
 -- NOTE: reservation_requests has no org_id column (requester-scoped by
 -- user_id, set server-side from the session in app/p/[pincode]/actions.ts).
+-- Rows with user_id NULL (anonymous requests) stay visible to the service
+-- role only — the admin console reads through requirePlatformAdmin.
 DROP POLICY IF EXISTS reservation_requests_owner_read ON public.reservation_requests;
 CREATE POLICY reservation_requests_owner_read ON public.reservation_requests
   FOR SELECT TO authenticated
   USING (user_id = auth.uid());
+
+COMMIT;
