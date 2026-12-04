@@ -25,12 +25,32 @@
 -- ============================================================================
 
 -- --------------------------------------------------------------------------
+-- 0. Tenant tables must exist. Preview restores intentionally excluded
+--    operational tables, so fail fast with a named cause instead of a
+--    cryptic missing-relation error halfway through.
+-- --------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'members')
+    THEN RAISE EXCEPTION 'public.members is absent: restore or version the dashboard app tables before applying 08';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'organizations')
+    THEN RAISE EXCEPTION 'public.organizations is absent: restore or version the dashboard app tables before applying 08';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'subscriptions')
+    THEN RAISE EXCEPTION 'public.subscriptions is absent: restore or version the dashboard app tables before applying 08';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'reservation_requests')
+    THEN RAISE EXCEPTION 'public.reservation_requests is absent: restore or version the dashboard app tables before applying 08';
+  END IF;
+END $$;
+
+-- --------------------------------------------------------------------------
 -- 1. Role model. Platform admin is role='admin' WITH org_id IS NULL (matches
 --    lib/viewer.ts isAdmin after 52ae88e). Organization roles live on rows
 --    with org_id NOT NULL: owner (manages org + members + roles), admin
 --    (manages members except owners, views seats), buyer (reads subscribed
---    content). The constraint below locks that separation in the database:
---    an organization row can never mint platform authority.
+--    content). Rerunnable: DROP first so definition updates apply cleanly.
 -- --------------------------------------------------------------------------
 DO $$
 BEGIN
@@ -42,18 +62,27 @@ BEGIN
   END IF;
 END $$;
 
+ALTER TABLE public.members DROP CONSTRAINT IF EXISTS members_role_check;
 ALTER TABLE public.members
   ADD CONSTRAINT members_role_check CHECK (role IN ('owner', 'admin', 'buyer'));
 
+-- Unlinked first-login rows are role='buyer' WITH org_id IS NULL (created by
+-- lib/viewer.ts on first sign-in). They must keep working, so the check
+-- permits admin-NULL (platform), buyer-NULL (unlinked) and any role with an
+-- org. Platform authority stays admin-NULL-only in getViewer().isAdmin.
+ALTER TABLE public.members DROP CONSTRAINT IF EXISTS members_platform_separation_check;
 ALTER TABLE public.members
   ADD CONSTRAINT members_platform_separation_check CHECK (
-    (role = 'admin' AND org_id IS NULL) OR
-    (role IN ('owner', 'admin', 'buyer') AND org_id IS NOT NULL)
+    (org_id IS NULL AND role IN ('admin', 'buyer')) OR
+    (org_id IS NOT NULL AND role IN ('owner', 'admin', 'buyer'))
   );
 
 -- --------------------------------------------------------------------------
 -- 2. One membership row per user. Fail fast on duplicates instead of
 --    guessing: the single known production row (admin, org_id NULL) passes.
+--    Skip when a unique index or primary key already enforces user_id, so a
+--    rerun — or a live schema where user_id is already the primary key —
+--    does not pile a redundant second index on the table.
 -- --------------------------------------------------------------------------
 DO $$
 BEGIN
@@ -65,8 +94,28 @@ BEGIN
   END IF;
 END $$;
 
-ALTER TABLE public.members
-  ADD CONSTRAINT members_user_id_unique UNIQUE (user_id);
+ALTER TABLE public.members DROP CONSTRAINT IF EXISTS members_user_id_unique;
+DO $$
+DECLARE
+  v_attnum smallint;
+  v_covered boolean;
+BEGIN
+  SELECT a.attnum INTO v_attnum FROM pg_attribute a
+    WHERE a.attrelid = 'public.members'::regclass AND a.attname = 'user_id';
+  IF v_attnum IS NULL THEN
+    RAISE EXCEPTION 'public.members.user_id column missing; reconcile the dashboard schema before applying 08';
+  END IF;
+  SELECT EXISTS (
+    SELECT 1 FROM pg_index i
+    WHERE i.indrelid = 'public.members'::regclass
+      AND i.indisunique
+      AND i.indkey = ARRAY[v_attnum]
+      AND i.indpred IS NULL
+  ) INTO v_covered;
+  IF NOT v_covered THEN
+    ALTER TABLE public.members ADD CONSTRAINT members_user_id_unique UNIQUE (user_id);
+  END IF;
+END $$;
 
 -- --------------------------------------------------------------------------
 -- 3. Safe membership helpers. SECURITY DEFINER with a fixed empty search
