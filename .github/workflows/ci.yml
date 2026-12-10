@@ -9,4 +9,14 @@ jobs:
         with: { node-version: 20, cache: npm }
       - run: npm ci
       - run: npm run typecheck
+      - run: npm test
       - run: npm run build
+      # Dependency audit: fail on any CRITICAL in production deps.
+      # Exception policy (reviewed 2026-12-07, re-check on every upgrade):
+      # - prod HIGH/MODERATE (postcss via next; fix = next 16 major): accepted
+      #   until the Next.js major upgrade is scheduled; no silent fix available.
+      # - dev CRITICAL (tinypool via vitest; fix = breaking vitest downgrade):
+      #   accepted because dev tooling never ships to production; revisit on
+      #   the next vitest minor/major review. No lint step: the repo has no
+      #   eslint config, and an unconfigured lint gate is not introduced here.
+      - run: npm audit --audit-level=critical --omit=dev

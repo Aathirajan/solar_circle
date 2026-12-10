@@ -8,16 +8,16 @@ export default function StatusPage({ code, title, body, actions, section }: {
   actions: { href: string; label: string; primary?: boolean }[]; section?: boolean;
 }) {
   const inner = (<>
-    <p className="note" style={{ fontSize: 13, letterSpacing: '.08em' }}>{code}</p>
-    <h1 style={{ fontSize: 'clamp(28px,3.4vw,40px)', margin: '6px 0 10px' }}>{title}</h1>
-    <p>{body}</p>
-    <p style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginTop: 18 }}>
+    <p className="code">{code}</p>
+    {section ? <h2>{title}</h2> : <h1>{title}</h1>}
+    <p className="lede" style={{ maxWidth: '60ch' }}>{body}</p>
+    <div className="acts">
       {actions.map((a) => a.href.includes('#')
         ? <a key={a.href + a.label} href={a.href} className={a.primary ? 'btn primary' : 'btn'}>{a.label}</a>
         : <Link key={a.href + a.label} href={a.href} className={a.primary ? 'btn primary' : 'btn'}>{a.label}</Link>)}
-    </p>
+    </div>
   </>);
   return section
-    ? <section className="panel" style={{ marginTop: 22 }}>{inner}</section>
-    : <main className="wrap band" style={{ maxWidth: 640 }}>{inner}</main>;
+    ? <section className="panel status" style={{ marginTop: 24 }}>{inner}</section>
+    : <main className="wrap band status narrow">{inner}</main>;
 }

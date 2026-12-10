@@ -28,7 +28,8 @@ export async function requirePlatformAdmin(): Promise<Viewer> {
  * Pure primitives live in ./authz-pure (dependency-free, unit-tested) and
  * are re-exported here so server code keeps a single import surface.
  */
-export { isUuid, isEmail, isPincode, isPositiveInt, isOrgRole, MAX_SHARED_SEATS, seatGrantDecision } from './authz-pure';
+export { isUuid, isEmail, isPincode, isPositiveInt, isOrgRole, MAX_SHARED_SEATS, seatGrantDecision, memberLinkDecision, transferDecision, isUniqueViolation } from './authz-pure';
+export type { MemberLink } from './authz-pure';
 export type { Seat } from './authz-pure';
 
 /** Membership as recorded in the database — the only trusted source. */

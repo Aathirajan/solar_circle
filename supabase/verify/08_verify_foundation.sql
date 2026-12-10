@@ -80,8 +80,11 @@ SELECT
     WHERE n.nspname = 'public'
       AND p.proname IN ('is_org_member', 'has_org_role')
       AND p.prosecdef
+      -- NOTE (corrected): pg_get_function_identity_arguments includes
+      -- declared parameter names, so the comparison must use the named
+      -- form. Unnamed-only strings can never match and always read FALSE.
       AND pg_get_function_identity_arguments(p.oid)
-          IN ('uuid', 'uuid, text[]')
+          IN ('p_org_id uuid', 'p_org_id uuid, p_roles text[]')
   ) AS ok;
 
 

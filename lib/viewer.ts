@@ -2,6 +2,7 @@ import 'server-only';
 import { cache } from 'react';
 import { authClient } from './supabase/server';
 import { db } from './supabase/admin';
+import { isUniqueViolation } from './authz-pure';
 
 export type Viewer = {
   userId: string | null;
@@ -62,22 +63,38 @@ export const getViewer = cache(async (): Promise<Viewer> => {
     if (!m) {
       const role = adminEmails().includes(email) ? 'admin' : 'buyer';
 
-      // NOTE: select-then-insert races under concurrent first logins because
-      // the repository does not establish a unique constraint on
-      // members.user_id (07_schema_snapshot.sql omits keys by design; the
-      // members table itself is dashboard-created). Required before hardening:
-      // confirm the live constraint in the dashboard, then switch this to
-      // insert-on-conflict-do-nothing + reselect. Do not add the constraint
-      // blindly, and never auto-assign the existing org_id-NULL admin row.
-      await db()
+      // First-login provisioning. The unique index in
+      // supabase/sql/10_seat_identity.sql (members_user_id_unique, NOT APPLIED
+      // yet) closes the select-then-insert race at the database; until it is
+      // applied, concurrent first logins may both insert and the reselect
+      // below degrades gracefully. Never auto-assign the existing
+      // org_id-NULL admin row.
+      const { error: insErr } = await db()
         .from('members')
         .insert({ user_id: user.id, email, role });
+      if (insErr && isUniqueViolation(insErr)) {
+        // Lost the first-login race: collapse onto the winner's row.
+        try {
+          const { data: raced } = (await db()
+            .from('members')
+            .select('role, org_id, organizations(name)')
+            .eq('user_id', user.id)
+            .maybeSingle()) as { data: M | null };
+          if (raced) m = raced;
+        } catch {
+          // fall through to the default below
+        }
+      } else if (insErr) {
+        throw insErr;
+      }
 
-      m = {
-        role,
-        org_id: null,
-        organizations: null,
-      };
+      if (!m) {
+        m = {
+          role,
+          org_id: null,
+          organizations: null,
+        };
+      }
     }
 
     // Platform admin authority is separate from organization-level roles.

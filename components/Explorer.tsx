@@ -1,54 +1,85 @@
 'use client';
-import { useMemo, useState } from 'react';
-import Link from 'next/link';
-import dynamic from 'next/dynamic';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useRouter } from 'next/navigation';
 import type { MapPoint } from './MapView';
-import { inr, mwp, num, TIER_COLOR } from '@/lib/format';
-
-const MapView = dynamic(() => import('./MapView'), { ssr: false, loading: () => <div className="map map-loading" style={{ height: 560 }} /> });
+import { inr, num, TIER_COLOR } from '@/lib/format';
+import { offerPrice } from '@/lib/offer';
+import { TIERS, areaTitle, mwpText, regionOf } from '@/lib/territory';
+import TerritoryMap from './territory/TerritoryMap';
+import TerritoryList from './territory/TerritoryList';
 
 export type PinRow = { pincode: string; corporation: string; post_offices: string | null; lat: number | null; lng: number | null; tier: string | null;
-  price_exclusive: number | null; price_shared: number | null; va: number; vb: number; planning_kwp: number; prime_good_roofs: number; owned: boolean };
+  rank: number; va: number; vb: number; planning_kwp: number; prime_good_roofs: number; owned: boolean };
 
-const TIERS = ['Platinum', 'Gold', 'Silver', 'Bronze'];
+type SortKey = 'value' | 'kwp' | 'leads' | 'pincode';
+/** List order only; the underlying ranking is unchanged. */
+const SORTS: Record<SortKey, { label: string; cmp: (a: PinRow, b: PinRow) => number }> = {
+  value: { label: 'Best opportunity', cmp: (a, b) => a.rank - b.rank },
+  kwp: { label: 'Most capacity', cmp: (a, b) => b.planning_kwp - a.planning_kwp },
+  leads: { label: 'Most leads', cmp: (a, b) => (b.va + b.vb) - (a.va + a.vb) },
+  pincode: { label: 'Pincode', cmp: (a, b) => a.pincode.localeCompare(b.pincode) },
+};
+const MOBILE = '(max-width: 767px)';
+const reduced = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+/** Territory explorer: filters, a sticky map and a page-scrolling list, linked both ways. */
 export default function Explorer({ rows }: { rows: PinRow[] }) {
-  const [tier, setTier] = useState(''); const [city, setCity] = useState(''); const [q, setQ] = useState('');
-  const cities = useMemo(() => [...new Set(rows.map((r) => r.corporation))].sort(), [rows]);
+  const router = useRouter();
+  const [tier, setTier] = useState(''); const [region, setRegion] = useState(''); const [q, setQ] = useState(''); const [sort, setSort] = useState<SortKey>('value');
+  const [hoverId, setHoverId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [focus, setFocus] = useState<string | null>(null);
+  const [scrollTo, setScrollTo] = useState<{ id: string; n: number } | null>(null);
+  const [view, setView] = useState<'map' | 'list'>('list');
+
+  const regions = useMemo(() => [...new Set(rows.map((r) => regionOf(r.corporation)))].sort(), [rows]);
   const list = useMemo(() => {
     const s = q.trim().toLowerCase();
-    return rows.filter((r) => (!tier || r.tier === tier) && (!city || r.corporation === city) &&
-      (!s || r.pincode.includes(s) || r.corporation.toLowerCase().includes(s) || (r.post_offices || '').toLowerCase().includes(s)));
-  }, [rows, tier, city, q]);
+    return rows.filter((r) => (!tier || r.tier === tier) && (!region || regionOf(r.corporation) === region) &&
+      (!s || r.pincode.includes(s) || r.corporation.toLowerCase().includes(s) || (r.post_offices || '').toLowerCase().includes(s)))
+      .sort(SORTS[sort].cmp);
+  }, [rows, tier, region, q, sort]);
   const maxK = Math.max(1, ...rows.map((r) => r.planning_kwp));
   const points: MapPoint[] = useMemo(() => list.filter((r) => r.lat && r.lng).map((r) => ({
-    id: r.pincode, lat: r.lat!, lng: r.lng!, color: TIER_COLOR[r.tier || 'Bronze'] || '#c4c9d4', radius: 4 + Math.sqrt(r.planning_kwp / maxK) * 18,
-    label: `${r.pincode} · ${r.corporation}`, sub: `${r.tier} · ${inr(r.price_exclusive)}/mo · ${num(r.va + r.vb)} leads · ${mwp(r.planning_kwp)} MWp`,
+    id: r.pincode, lat: r.lat!, lng: r.lng!, color: TIER_COLOR[r.tier || 'Bronze'] || TIER_COLOR.Bronze, radius: 4 + Math.sqrt(r.planning_kwp / maxK) * 18,
+    label: `${areaTitle(r.post_offices, r.corporation)} · ${r.pincode}`,
+    sub: `${r.tier} · ${inr(offerPrice(r.tier))}/month · ${num(r.va + r.vb)} leads · ${mwpText(r.planning_kwp)}`,
     href: `/p/${r.pincode}`, ring: r.owned })), [list, maxK]);
-  const total = list.reduce((a, r) => a + (r.price_exclusive || 0), 0);
+  const filtered = !!(q || region || tier);
+  const clear = () => { setQ(''); setRegion(''); setTier(''); };
+
+  // Map circle → select and bring its row into view (switching to the list on phones).
+  const pickFromMap = useCallback((id: string) => {
+    setSelectedId(id);
+    if (window.matchMedia(MOBILE).matches) setView('list');
+    setScrollTo((s) => ({ id, n: (s?.n ?? 0) + 1 }));
+  }, []);
+  useEffect(() => {
+    if (!scrollTo) return;
+    document.getElementById(`t-${scrollTo.id}`)?.scrollIntoView({ block: 'center', behavior: reduced() ? 'auto' : 'smooth' });
+  }, [scrollTo]);
+  // List row → select and pan the map. On a phone in list view the map is hidden, so open the pincode instead.
+  const pickFromList = (id: string) => {
+    if (window.matchMedia(MOBILE).matches && view === 'list') { router.push(`/p/${id}`); return; }
+    setSelectedId(id); setFocus(null); requestAnimationFrame(() => setFocus(id));
+  };
+
   return (
-    <div className="board">
-      <div>
-        <MapView points={points} navigate height={560} maxZoom={9} />
-        <div className="legend">{TIERS.map((t) => <span key={t}><i className="dot" style={{ background: TIER_COLOR[t] }} />{t}</span>)}<span>size = verified rooftop kWp</span><span><i className="dot ring" />your territories</span></div>
+    <div className={`board view-${view}`}>
+      <div className="filters" role="search" aria-label="Filter territories">
+        <input type="search" aria-label="Search pincode or area" placeholder="Pincode or area" value={q} onChange={(e) => setQ(e.target.value)} />
+        <select aria-label="Region" value={region} onChange={(e) => setRegion(e.target.value)}><option value="">All regions</option>{regions.map((c) => <option key={c}>{c}</option>)}</select>
+        <select aria-label="Sort territories" value={sort} onChange={(e) => setSort(e.target.value as SortKey)}>{(Object.keys(SORTS) as SortKey[]).map((k) => <option key={k} value={k}>Sort: {SORTS[k].label}</option>)}</select>
+        <div className="chips" role="group" aria-label="Tier">{['', ...TIERS].map((t) => <button key={t || 'all'} type="button" className="chip" aria-pressed={tier === t} onClick={() => setTier(t)}>
+          {t && <i className="dot" style={{ background: TIER_COLOR[t] }} />}{t || 'All tiers'}</button>)}</div>
       </div>
-      <div className="list">
-        <div className="filters">
-          <select aria-label="City" value={city} onChange={(e) => setCity(e.target.value)}><option value="">All 25 corporations</option>{cities.map((c) => <option key={c}>{c}</option>)}</select>
-          <input type="search" aria-label="Search" placeholder="Pincode or area" value={q} onChange={(e) => setQ(e.target.value)} />
-          <div className="chips">{['', ...TIERS].map((t) => <button key={t || 'all'} className="chip" aria-pressed={tier === t} onClick={() => setTier(t)}>{t || 'All'}</button>)}</div>
-        </div>
-        <p className="count">{list.length} territories · {inr(total)}/month if each sold exclusive{city ? ` · city bundle ${inr(total * 0.8)}/month` : ''}</p>
-        <div className="rows">
-          {list.map((r) => (
-            <Link key={r.pincode} href={`/p/${r.pincode}`} className="row">
-              <span className="pin">{r.pincode}</span>
-              <span><span className="strong">{r.corporation} <span className={`tier t-${r.tier}`}>{r.tier}</span>{r.owned && <span className="tier t-own">Yours</span>}</span><span className="sub">{r.post_offices}</span></span>
-              <span className="price">{inr(r.price_exclusive)}<span className="sub">{num(r.va + r.vb)} leads · {mwp(r.planning_kwp)} MWp</span></span>
-            </Link>))}
-          {!list.length && <p className="count">No territory matches. Clear a filter.</p>}
-        </div>
+      <div className="viewtoggle" role="group" aria-label="Show">
+        <button type="button" className="chip" aria-pressed={view === 'list'} onClick={() => setView('list')}>List</button>
+        <button type="button" className="chip" aria-pressed={view === 'map'} onClick={() => setView('map')}>Map</button>
       </div>
+      <TerritoryMap points={points} highlightId={hoverId ?? selectedId} focusId={focus} onPick={pickFromMap} />
+      <TerritoryList list={list} total={rows.length} tier={tier} filtered={filtered} selectedId={selectedId}
+        onHover={setHoverId} onSelect={pickFromList} onClear={clear} />
     </div>
   );
 }

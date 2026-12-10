@@ -27,7 +27,8 @@ export default async function Admin() {
   const potential = (stats.data || []).reduce((a, s) => a + (s.price_exclusive || 0), 0);
   return (
     <main className="wrap band">
-      <h1 style={{ fontSize: 36 }}>Admin</h1>
+      <header className="pagehead"><div><p className="eyebrow">Platform admin</p><h1>Admin</h1><p className="lede">Reservations, companies, seats, the data pipeline and Google usage.</p></div>
+        <div className="actions"><Link className="btn" href="/booth">Booth</Link><Link className="btn" href="/booth/followups">Follow-ups</Link></div></header>
       <div className="metrics">
         <div><b>{inr(mrr)}</b><span>monthly subscriptions</span></div>
         <div><b>{num(subs.data?.length)}</b><span>active seats</span></div>
@@ -36,11 +37,11 @@ export default async function Admin() {
         <div><b>{num(due.count)}</b><span>Google checks past 30 days</span></div>
       </div>
 
-      <h2 style={{ fontSize: 24, margin: '10px 0' }}>Reservation requests</h2>
+      <h2 className="h-sec">Reservation requests</h2>
       <div className="scroll"><table><thead><tr><th>When</th><th>Pincode</th><th>Seat</th><th>Company</th><th>Contact</th><th>Phone</th><th>Email</th><th>Status</th></tr></thead><tbody>
         {(reqs.data || []).map((r) => <tr key={r.id}><td>{new Date(r.created_at).toLocaleDateString('en-IN')}</td><td><Link href={`/p/${r.pincode}`}>{r.pincode}</Link></td><td>{r.seat}</td><td>{r.company}</td><td>{r.contact_name}</td><td>{r.phone}</td><td>{r.email}</td>
-          <td><form action={setRequestStatus} style={{ display: 'flex', gap: 6 }}><input type="hidden" name="id" value={r.id} /><select name="status" defaultValue={r.status}>{['new', 'contacted', 'won', 'lost'].map((x) => <option key={x}>{x}</option>)}</select><button className="btn small">Save</button></form></td></tr>)}
-        {!reqs.data?.length && <tr><td colSpan={8}>No requests yet.</td></tr>}</tbody></table></div>
+          <td><form action={setRequestStatus} style={{ display: 'flex', gap: 8 }}><input type="hidden" name="id" value={r.id} /><select name="status" defaultValue={r.status}>{['new', 'contacted', 'won', 'lost'].map((x) => <option key={x}>{x}</option>)}</select><button className="btn small">Save</button></form></td></tr>)}
+        {!reqs.data?.length && <tr className="empty-row"><td colSpan={8}>No requests yet.</td></tr>}</tbody></table></div>
 
       <div className="two" style={{ marginTop: 28 }}>
         <section className="panel"><h2>Companies</h2>
@@ -56,11 +57,11 @@ export default async function Admin() {
         </section>
       </div>
 
-      <h2 style={{ fontSize: 24, margin: '28px 0 10px' }}>Active seats</h2>
+      <h2 className="h-sec">Active seats</h2>
       <div className="scroll"><table><thead><tr><th>Pincode</th><th>Company</th><th>Seat</th><th className="n">₹/month</th><th>Since</th><th></th></tr></thead><tbody>
         {(subs.data || []).map((s) => <tr key={s.id}><td><Link href={`/p/${s.pincode}`}>{s.pincode}</Link></td><td>{orgName.get(s.org_id)}</td><td>{s.seat}</td><td className="n">{inr(s.price_monthly)}</td><td>{s.starts_on}</td>
           <td><form action={endSeat}><input type="hidden" name="id" value={s.id} /><ConfirmButton small label="End" message="End seat?" /></form></td></tr>)}
-        {!subs.data?.length && <tr><td colSpan={6}>No active seats.</td></tr>}</tbody></table></div>
+        {!subs.data?.length && <tr className="empty-row"><td colSpan={6}>No active seats.</td></tr>}</tbody></table></div>
 
       <PipelinePanel />
 

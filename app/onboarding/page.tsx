@@ -13,10 +13,10 @@ export default async function Onboarding() {
   if (v.isAdmin) redirect('/admin');
   if (v.orgId) redirect('/account');
   return (
-    <main className="wrap band" style={{ maxWidth: 640 }}>
-      <p><Link href="/account">← Back</Link></p>
-      <h1 style={{ fontSize: 36 }}>Set up your company</h1>
-      <p>One profile is enough to get started. You can reserve territory and invite teammates right after.</p>
+    <main className="wrap band narrow">
+      <p className="crumb"><Link href="/account">← Back</Link></p>
+      <h1>Set up your company</h1>
+      <p className="lede" style={{ margin: '8px 0 20px' }}>One profile is enough to get started. You can reserve territory and invite teammates right after.</p>
       <form action={createMyOrg} className="stack">
         <label htmlFor="name">Company name</label>
         <input id="name" name="name" required maxLength={200} autoComplete="organization" placeholder="Sunpeak Solar Pvt Ltd" />

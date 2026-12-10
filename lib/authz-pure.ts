@@ -19,6 +19,33 @@ const ORG_ROLES: OrgRole[] = ['owner', 'admin', 'buyer'];
 export const isOrgRole = (s: string): s is OrgRole => (ORG_ROLES as string[]).includes(s);
 
 /**
+ * Membership-link decision for admin linking. An already-linked user must
+ * never slide silently into another organization: only an unlinked row may
+ * be linked directly; anything else needs the explicit transfer workflow.
+ */
+export type MemberLink = 'link' | 'already-there' | 'needs-transfer';
+export function memberLinkDecision(existingOrgId: string | null | undefined, targetOrgId: string): MemberLink {
+  if (!existingOrgId) return 'link';
+  return existingOrgId === targetOrgId ? 'already-there' : 'needs-transfer';
+}
+
+/** Explicit-transfer validation: both orgs well-formed uuids and different. */
+export function transferDecision(sourceOrgId: string, destOrgId: string): 'ok' | 'same-org' | 'invalid' {
+  if (!isUuid(sourceOrgId) || !isUuid(destOrgId)) return 'invalid';
+  return sourceOrgId === destOrgId ? 'same-org' : 'ok';
+}
+
+/**
+ * Unique-violation detector for PostgREST/Supabase errors (SQLSTATE 23505).
+ * Used to turn check-then-insert races into idempotent replays once the
+ * backing unique index exists (see supabase/sql/10_seat_identity.sql).
+ * Structural check only — never touches error messages or secrets.
+ */
+export function isUniqueViolation(e: unknown): boolean {
+  return !!e && typeof e === 'object' && (e as { code?: unknown }).code === '23505';
+}
+
+/**
  * Pure seat-conflict decision. One active exclusive blocks everything;
  * anything active blocks a new exclusive; shared seats cap at three.
  */

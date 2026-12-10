@@ -25,9 +25,10 @@ export default function Login() {
     }
   }
   return (
-    <main className="wrap band" style={{ maxWidth: 560 }}>
-      <h1 style={{ fontSize: 36 }}>Sign in</h1>
-      <p>We email you a sign-in link. Subscribers see every lead in their pincodes.</p>
+    <main className="wrap band narrow">
+      <p className="eyebrow">SolarCircle</p>
+      <h1>Sign in</h1>
+      <p className="lede" style={{ margin: '8px 0 20px' }}>We email you a sign-in link. Subscribers see every lead in their pincodes.</p>
       <Suspense><AuthError /></Suspense>
       {sent ? <p className="msg">Check {email} for the sign-in link.</p> : (
         <form onSubmit={send} className="stack">
