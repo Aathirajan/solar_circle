@@ -1,0 +1,15 @@
+# Upload exclusions for `vercel` CLI deploys (solarcircle-preview).
+# Secrets and local state: never upload. .env.example also holds real values.
+.env*
+.git
+.vercel
+.next
+node_modules
+tsconfig.tsbuildinfo
+
+# Not needed to build or run the app (SQL, runbooks, reports, CI).
+# Root-anchored: an unanchored `supabase/` would also drop lib/supabase/.
+/docs/
+/supabase/
+/.github/
+*.md

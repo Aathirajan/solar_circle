@@ -2,14 +2,14 @@
 import { useActionState } from 'react';
 import { reserve, type ReserveState } from '@/app/p/[pincode]/actions';
 
-export default function ReserveForm({ pincode, exclusive, shared }: { pincode: string; exclusive: string; shared: string }) {
+export default function ReserveForm({ pincode }: { pincode: string }) {
   const [state, action, pending] = useActionState<ReserveState, FormData>(reserve, {});
-  if (state.ok) return <p className="msg">Request received for {pincode}. We will call you to confirm the seat and start date.</p>;
+  if (state.ok) return <p className="msg">Request received for {pincode}. We will call you to confirm your start date.</p>;
   return (
     <form action={action} className="stack">
       <input type="hidden" name="pincode" value={pincode} />
-      <label htmlFor="seat">Seat</label>
-      <select id="seat" name="seat" defaultValue="exclusive"><option value="exclusive">Exclusive · {exclusive}/month</option><option value="shared">Shared (up to 3 EPCs) · {shared}/month</option></select>
+      {/* One plan only. The request is stored as the existing non-exclusive seat value; the reserve action is unchanged. */}
+      <input type="hidden" name="seat" value="shared" />
       <label htmlFor="company">Company</label><input id="company" name="company" required autoComplete="organization" />
       <label htmlFor="contact">Your name</label><input id="contact" name="contact" required autoComplete="name" />
       <label htmlFor="phone">Phone</label><input id="phone" name="phone" required inputMode="tel" autoComplete="tel" />

@@ -2,7 +2,7 @@ import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { db } from '@/lib/supabase/admin';
 import { getViewer } from '@/lib/viewer';
-import { STAGE_ORDER, STAGE_LABEL } from '@/lib/pipeline';
+import { STAGE_ORDER, STAGE_LABEL } from '@/lib/pipeline-stages';
 import { num } from '@/lib/format';
 import { enqueue, retryJob, cancelJob, runNow, setCap } from '@/app/admin/pipeline-actions';
 
@@ -22,7 +22,7 @@ export default async function PipelinePanel() {
   const used = new Map((usage.data || []).map((u) => [u.sku, u.calls]));
   return (
     <section style={{ marginTop: 28 }}>
-      <h2 style={{ fontSize: 24, margin: '0 0 10px' }}>Pipeline</h2>
+      <h2 className="h-sec">Pipeline</h2>
       <div className="two">
         <form action={enqueue} className="stack panel">
           <label htmlFor="pins">Refresh pincodes</label>
@@ -34,7 +34,7 @@ export default async function PipelinePanel() {
           <h2>Google free tier, {month}</h2>
           <table><tbody>{(caps.data || []).map((c) => (
             <tr key={c.sku}><td>{c.sku.replace(/_/g, ' ')}</td><td className="n">{num(used.get(c.sku) || 0)} used</td>
-              <td><form action={setCap} style={{ display: 'flex', gap: 6 }}><input type="hidden" name="sku" value={c.sku} /><input name="cap" defaultValue={c.free_cap} inputMode="numeric" style={{ width: '7em' }} aria-label="Monthly cap" /><button className="btn small">Set cap</button></form></td></tr>))}
+              <td><form action={setCap} style={{ display: 'flex', gap: 8 }}><input type="hidden" name="sku" value={c.sku} /><input name="cap" defaultValue={c.free_cap} inputMode="numeric" style={{ width: '7em' }} aria-label="Monthly cap" /><button className="btn small">Set cap</button></form></td></tr>))}
           </tbody></table>
           <p className="note">The worker stops calling Google at these caps. Places free tier is 5,000 a month at global pricing, 35,000 on India pricing. {num(due.count)} Google checks are past their 30-day limit; due pincodes are queued nightly at 02:10.</p>
           <form action={runNow}><button className="btn small">Wake the worker now</button></form>
@@ -51,7 +51,7 @@ export default async function PipelinePanel() {
             <td><details><summary>log</summary><pre style={{ whiteSpace: 'pre-wrap', fontSize: 12, maxWidth: 520 }}>{j.log || '–'}</pre></details></td>
             <td>{j.requested_by}<span className="sub">{new Date(j.created_at).toLocaleString('en-IN')}</span></td>
             <td>{j.updated_at ? new Date(j.updated_at).toLocaleTimeString('en-IN') : '–'}</td>
-            <td style={{ display: 'flex', gap: 6 }}>
+            <td style={{ display: 'flex', gap: 8 }}>
               {['failed', 'paused'].includes(j.status) && <form action={retryJob}><input type="hidden" name="id" value={j.id} /><button className="btn small">Retry</button></form>}
               {['queued', 'paused', 'failed'].includes(j.status) && <form action={cancelJob}><input type="hidden" name="id" value={j.id} /><button className="btn small">Cancel</button></form>}
             </td></tr>);

@@ -45,6 +45,8 @@ Branch: `phase0`. Baseline: `bc33523`. Batches so far: `b125458`, `9c518b5`
    policy/cron/storage/Auth findings.
 
 ## Executable checklists (run in order, stop on any failure)
+Scripts (preview only, never production): `supabase/verify/08_verify_foundation.sql`
+(read-only catalog checks), `supabase/verify/08_rls_matrix.sql` (fixtures + 10 cases + cleanup).
 
 ### A. Identity (read-only)
 - [ ] `git status` clean on `phase0`; `PREVIEW_SUPABASE_URL` string-matches

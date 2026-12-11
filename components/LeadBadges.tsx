@@ -1,5 +1,5 @@
 import type { Lead } from '@/lib/data';
-import { isOldImagery, num } from '@/lib/format';
+import { num } from '@/lib/format';
 export default function LeadBadges({ l }: { l: Lead }) {
   return (<>
     {l.mca_status === 'Active' && <span className="badge on">MCA active</span>}
@@ -10,7 +10,6 @@ export default function LeadBadges({ l }: { l: Lead }) {
     {l.satellite_grade === 'Already solar' && <span className="badge warn">Has solar</span>}
     {l.satellite_grade === 'Not a target' && <span className="badge warn">Not a target</span>}
     {(l.paidup_lakh || 0) >= 100 && <span className="badge">Paid-up ₹{num((l.paidup_lakh || 0) / 100)} cr+</span>}
-    {l.solar_imagery && <span className={`badge${isOldImagery(l.solar_imagery) ? ' warn' : ''}`}>Imagery {l.solar_imagery}{isOldImagery(l.solar_imagery) ? ', recheck' : ''}</span>}
     {(l.roof_shared_by || 0) > 1 && <span className="badge">Shared roof</span>}
   </>);
 }

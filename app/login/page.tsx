@@ -13,14 +13,22 @@ export default function Login() {
   const [email, setEmail] = useState(''); const [sent, setSent] = useState(false); const [err, setErr] = useState(''); const [busy, setBusy] = useState(false);
   async function send(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true);
-    const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
-    const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/callback` } });
-    setBusy(false); if (error) setErr(error.message); else setSent(true);
+    try {
+      const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
+      const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/callback` } });
+      if (error) setErr(error.message); else setSent(true);
+    } catch (err) {
+      // Misconfiguration (e.g. a secret key in the publishable variable) surfaces here, never as a silent hang.
+      setErr(err instanceof Error ? err.message : 'Could not start sign-in. Try again.');
+    } finally {
+      setBusy(false);
+    }
   }
   return (
-    <main className="wrap band" style={{ maxWidth: 560 }}>
-      <h1 style={{ fontSize: 36 }}>Sign in</h1>
-      <p>We email you a sign-in link. Subscribers see every lead in their pincodes.</p>
+    <main className="wrap band narrow">
+      <p className="eyebrow">SolarCircle</p>
+      <h1>Sign in</h1>
+      <p className="lede" style={{ margin: '8px 0 20px' }}>We email you a sign-in link. Subscribers see every lead in their pincodes.</p>
       <Suspense><AuthError /></Suspense>
       {sent ? <p className="msg">Check {email} for the sign-in link.</p> : (
         <form onSubmit={send} className="stack">

@@ -1,0 +1,62 @@
+/* SolarCircle brand tokens — from the visiting card design */
+@import url("https://fonts.googleapis.com/css2?family=Montserrat:wght@600;700;800&family=Inter:wght@400;500;600;700&display=swap");
+
+:root {
+  /* Brand colours */
+  --sc-green-900: #072B1F;   /* deepest — footer, hover on dark */
+  --sc-green-800: #0A3B2A;   /* PRIMARY brand green — hero, header, buttons */
+  --sc-green-700: #134D38;   /* raised surface on dark */
+  --sc-green-600: #2F6B4F;   /* link hover on light */
+  --sc-lime-400:  #B8E62E;   /* ACCENT — highlights, rays, CTAs on dark */
+  --sc-lime-500:  #8DBA12;   /* accent on light backgrounds (decoration only) */
+  --sc-lime-100:  #EAF6C8;   /* icon tiles, soft badges */
+
+  /* Neutrals */
+  --sc-white:     #FFFFFF;
+  --sc-mist:      #F4F8F5;   /* light section background */
+  --sc-line:      #DCE7DF;   /* borders, dividers */
+  --sc-text:      #0A3B2A;   /* body text on light */
+  --sc-text-muted:#3D5A4C;   /* secondary text on light */
+  --sc-text-on-dark: #FFFFFF;
+  --sc-text-on-dark-muted: #D3E4DA;
+
+  /* Semantic */
+  --sc-bg: var(--sc-white);
+  --sc-surface-dark: var(--sc-green-800);
+  --sc-accent: var(--sc-lime-400);
+  --sc-focus: var(--sc-lime-400);
+
+  /* Type */
+  --sc-font-display: "Montserrat", system-ui, sans-serif;  /* headings, logo-like text: 700/800 */
+  --sc-font-body: "Inter", system-ui, sans-serif;           /* body, UI: 400/500/600 */
+  --sc-text-xs: 0.75rem;   /* 12 */
+  --sc-text-sm: 0.875rem;  /* 14 */
+  --sc-text-base: 1rem;    /* 16 */
+  --sc-text-lg: 1.125rem;  /* 18 */
+  --sc-text-xl: 1.5rem;    /* 24 */
+  --sc-text-2xl: 2rem;     /* 32 */
+  --sc-text-3xl: 2.75rem;  /* 44 */
+  --sc-text-4xl: 3.75rem;  /* 60 */
+  --sc-tracking-display: -0.02em;
+
+  /* Shape & space */
+  --sc-radius-sm: 6px;
+  --sc-radius-md: 10px;
+  --sc-radius-lg: 16px;
+  --sc-radius-pill: 999px;
+  --sc-space-1: 4px; --sc-space-2: 8px; --sc-space-3: 12px; --sc-space-4: 16px;
+  --sc-space-6: 24px; --sc-space-8: 32px; --sc-space-12: 48px; --sc-space-16: 64px; --sc-space-24: 96px;
+  --sc-shadow-card: 0 1px 2px rgba(10,59,42,.06), 0 8px 24px rgba(10,59,42,.08);
+}
+
+/* Signature details from the card */
+.sc-accent-rule { width: 40px; height: 3px; background: var(--sc-lime-400); border-radius: 2px; }
+.sc-highlight { color: var(--sc-lime-400); }               /* e.g. "for <span class=sc-highlight>solar EPCs</span>" on green */
+.sc-icon-tile { width: 40px; height: 40px; border-radius: var(--sc-radius-md);
+  background: var(--sc-lime-100); color: var(--sc-green-800);
+  display: inline-flex; align-items: center; justify-content: center; }
+.sc-diagonal-photo { clip-path: polygon(30% 0, 100% 0, 100% 100%, 0 100%); } /* hero image edge, add a 2px lime line along it */
+.sc-btn-primary { background: var(--sc-lime-400); color: var(--sc-green-800); font: 600 1rem/1 var(--sc-font-body);
+  padding: 14px 22px; border-radius: var(--sc-radius-md); border: 0; }
+.sc-btn-secondary { background: transparent; color: var(--sc-white); border: 1.5px solid rgba(255,255,255,.4);
+  font: 600 1rem/1 var(--sc-font-body); padding: 13px 21px; border-radius: var(--sc-radius-md); }

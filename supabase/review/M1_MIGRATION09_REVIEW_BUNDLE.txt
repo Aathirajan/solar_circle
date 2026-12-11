@@ -1,0 +1,932 @@
+================================================================================
+SolarCircle — M1 Migration 09 Review Bundle
+================================================================================
+Branch:         phase0 (in sync with origin/phase0 at review time)
+HEAD:           1a9fb79 test: finalize phase 1 RLS isolation matrix
+Date (UTC):     2026-12-04
+Scope:          Static review only. No database contacted. No SQL executed.
+                No commits, pushes, merges, or deployments performed for
+                this bundle. Review bundle itself is UNCOMMITTED worktree file.
+
+Files under review (all NEW, untracked — zero modifications to repo):
+  supabase/sql/09_crm_foundation.sql      484 lines  SHA256 3ABCDB7D789559787AE1DF9E77495EDDA0E0024FADA8D17333A88163B818A135
+  supabase/verify/09_verify_crm.sql       163 lines  SHA256 C892A1C1E15560E7EB323B619E5C4DCF0E5634C04AEFE276E3C0226D1CB79DF8
+  supabase/sql/09_crm_rollback.sql         43 lines  SHA256 48AE2F2C749E801C3E831D0F8CD15C7E6A67F205803E3C56B7492545CDDFC816
+Related baseline (already committed, NOT part of this review):
+  800d1c7 / 93fe6d9 / 4b9d067 — migration 08 + verification (applied to Preview)
+  app/ + lib/ Phase 2 code (ab62187, f5b2f36) — application layer, out of scope
+
+================================================================================
+SECTION A — COMPLETE SOURCE (verbatim, unmodified)
+================================================================================
+
+--------------------------------------------------------------------------------
+FILE 1 of 3: supabase/sql/09_crm_foundation.sql (484 lines)
+--------------------------------------------------------------------------------
+
+-- ============================================================================
+-- 09_crm_foundation.sql — Phase 2 CRM + opportunity foundation (M1/M9)
+-- Status: AUTHORED, NOT APPLIED. Preview-first; see apply gates below.
+-- Run ONLY against preview ref sdqviulivyswrasldkgs. Never against production.
+--
+-- APPLY GATES (all must pass before running, including reruns after failure):
+--  1. Target verified as the Preview project (independent check).
+--  2. Migration 08 applied and verified on that target.
+--  3. Production backup verified. Never run against production.
+--
+-- DESIGN (see M1 sign-off; proposed objects only, no corpus changes):
+--  Tenant-owned CRM records (contacts, opportunities, crm_leads,
+--  crm_activities, projects) with org_id on every row. The shared solar
+--  intelligence corpus is NEVER modified here — facility_lead_id is a
+--  read-only reference with ON DELETE RESTRICT.
+--  No application hard-delete exists for commercial rows: removal means
+--  archived_at (owner/admin action), enforced by partial unique indexes
+--  that ignore archived rows. ON DELETE RESTRICT on org links makes
+--  accidental tenant wipe structurally impossible.
+--  All RPCs are SECURITY INVOKER (default), SET search_path = '', and
+--  granted to service_role ONLY (03_pipeline.sql precedent). They take an
+--  explicit p_org_id validated against the parent rows inside the
+--  transaction; service callers carry no JWT user, so auth.uid() is never
+--  consulted. Server Actions authorize via requireOrgRole BEFORE calling.
+--
+-- ATOMICITY: the whole file runs in one transaction. Any failure rolls
+-- back everything. Reruns are safe (IF NOT EXISTS / DROP-then-ADD /
+-- CREATE OR REPLACE). Schema evolution belongs in NEW migrations.
+-- App convention: every direct (non-RPC) write sets updated_at = now().
+-- ============================================================================
+
+BEGIN;
+
+-- --------------------------------------------------------------------------
+-- 0. Mandatory preconditions. Fail loudly with the exact dashboard fix.
+--    Never silently omit a foreign key or weaken a constraint.
+--    Existence is checked first via information_schema (which never throws);
+--    only then do the regclass casts below run, so a missing table always
+--    produces the named error here instead of a bare invalid-relation error.
+-- --------------------------------------------------------------------------
+DO $$
+BEGIN
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'organizations') THEN
+    RAISE EXCEPTION 'public.organizations is absent: restore or version the dashboard app tables before applying 09';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'members') THEN
+    RAISE EXCEPTION 'public.members is absent: restore or version the dashboard app tables before applying 09';
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'msme_leads') THEN
+    RAISE EXCEPTION 'public.msme_leads is absent: the shared intelligence schema is missing; reconcile before applying 09';
+  END IF;
+END $$;
+DO $$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i
+    WHERE i.indrelid = 'public.organizations'::regclass
+      AND i.indisunique AND i.indpred IS NULL AND i.indnatts = 1
+      AND EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = i.indrelid AND a.attname = 'id'
+                    AND a.attnum = i.indkey[0])
+  ) THEN
+    RAISE EXCEPTION 'public.organizations.id has no unique constraint or primary key: add it in the dashboard (or via approved SQL) before applying 09';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_attribute a
+    WHERE a.attrelid = 'public.msme_leads'::regclass AND a.attname = 'lead_id'
+      AND a.atttypid = 'bigint'::regtype
+  ) THEN
+    RAISE EXCEPTION 'public.msme_leads.lead_id is not bigint: reconcile the dashboard schema before applying 09';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i
+    WHERE i.indrelid = 'public.msme_leads'::regclass
+      AND i.indisunique AND i.indpred IS NULL AND i.indnatts = 1
+      AND EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = i.indrelid AND a.attname = 'lead_id'
+                    AND a.attnum = i.indkey[0])
+  ) THEN
+    RAISE EXCEPTION 'public.msme_leads.lead_id is not uniquely constrained: reconcile before applying 09';
+  END IF;
+  IF EXISTS (
+    SELECT user_id FROM public.members GROUP BY user_id HAVING COUNT(*) > 1
+  ) THEN
+    RAISE EXCEPTION 'duplicate members.user_id rows exist: deduplicate before applying 09';
+  END IF;
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_index i
+    WHERE i.indrelid = 'public.members'::regclass
+      AND i.indisunique AND i.indpred IS NULL AND i.indnatts = 1
+      AND EXISTS (SELECT 1 FROM pg_attribute a
+                  WHERE a.attrelid = i.indrelid AND a.attname = 'user_id'
+                    AND a.attnum = i.indkey[0])
+  ) THEN
+    RAISE EXCEPTION 'members.user_id uniqueness (migration 08) is missing: apply and verify 08 first';
+  END IF;
+END $$;
+
+-- Incompatible-definition guard: a pre-existing table without the M9
+-- signature column (archived_at) is NOT silently adopted.
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')) THEN
+    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+               EXCEPT
+               SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'archived_at') THEN
+      RAISE EXCEPTION 'a legacy CRM table exists without M9 shape (archived_at): reconcile before applying 09';
+    END IF;
+  END IF;
+END $$;
+
+-- --------------------------------------------------------------------------
+-- 1. contacts — org-owned people and companies. Phone/email kept raw for
+--    display; normalized generated columns drive advisory duplicate matching
+--    only. Shared phone numbers are legitimate: NO uniqueness on contact
+--    identity. Merging is human-confirmed via crm_merge_contacts.
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.contacts (
+  id          uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  org_id      uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
+  display_name text NOT NULL,
+  phone       text,
+  email       text,
+  company_name text,
+  source      text NOT NULL DEFAULT 'manual',
+  source_ref  text,
+  consent_at  timestamptz,
+  created_by  uuid,
+  created_at  timestamptz NOT NULL DEFAULT now(),
+  updated_at  timestamptz NOT NULL DEFAULT now(),
+  archived_at timestamptz,
+  phone_norm  text GENERATED ALWAYS AS (
+    NULLIF(regexp_replace(
+      CASE
+        WHEN regexp_replace(coalesce(phone, ''), '\D', '', 'g') ~ '^91[0-9]{10}$'
+          THEN substring(regexp_replace(coalesce(phone, ''), '\D', '', 'g') from 3)
+        WHEN regexp_replace(coalesce(phone, ''), '\D', '', 'g') ~ '^0[0-9]{10}$'
+          THEN substring(regexp_replace(coalesce(phone, ''), '\D', '', 'g') from 2)
+        ELSE regexp_replace(coalesce(phone, ''), '\D', '', 'g')
+      END, '')) STORED,
+  email_norm  text GENERATED ALWAYS AS (
+    NULLIF(lower(btrim(coalesce(email, ''))), '')) STORED,
+  CONSTRAINT contacts_channel_check CHECK (phone IS NOT NULL OR email IS NOT NULL)
+);
+CREATE INDEX IF NOT EXISTS contacts_org_idx ON public.contacts (org_id);
+CREATE INDEX IF NOT EXISTS contacts_org_phone_idx ON public.contacts (org_id, phone_norm);
+
+-- --------------------------------------------------------------------------
+-- 2. opportunities — org-owned saved facilities. facility_lead_id is a
+--    READ-ONLY reference: RESTRICT blocks any delete that would touch the
+--    shared corpus from the tenant side.
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.opportunities (
+  id                  uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  org_id              uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
+  facility_lead_id    bigint NOT NULL REFERENCES public.msme_leads(lead_id) ON DELETE RESTRICT,
+  status              text NOT NULL DEFAULT 'saved',
+  assigned_to         uuid,
+  est_kwp             numeric,
+  est_value_inr       numeric,
+  expected_decision_on date,
+  source              text NOT NULL DEFAULT 'discovery',
+  snapshot            jsonb NOT NULL DEFAULT '{}'::jsonb,
+  snapshot_at         timestamptz NOT NULL DEFAULT now(),
+  next_follow_up_at   timestamptz,
+  created_by          uuid,
+  created_at          timestamptz NOT NULL DEFAULT now(),
+  updated_at          timestamptz NOT NULL DEFAULT now(),
+  archived_at         timestamptz,
+  CONSTRAINT opportunities_status_check CHECK (status IN ('saved','pursuing','converted','parked','dropped')),
+  CONSTRAINT opportunities_est_kwp_check CHECK (est_kwp IS NULL OR est_kwp > 0),
+  CONSTRAINT opportunities_est_value_check CHECK (est_value_inr IS NULL OR est_value_inr >= 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS opportunities_org_facility_unique
+  ON public.opportunities (org_id, facility_lead_id) WHERE archived_at IS NULL;
+CREATE INDEX IF NOT EXISTS opportunities_org_status_idx ON public.opportunities (org_id, status);
+CREATE INDEX IF NOT EXISTS opportunities_org_followup_idx ON public.opportunities (org_id, next_follow_up_at);
+CREATE INDEX IF NOT EXISTS opportunities_facility_idx ON public.opportunities (facility_lead_id);
+
+-- --------------------------------------------------------------------------
+-- 3. crm_leads — the sales relationship and the pipeline object. One active
+--    lead per opportunity (repeat business happens lead -> projects, see §5).
+--    `won` is reachable ONLY through crm_convert_lead_to_project.
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.crm_leads (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  org_id           uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
+  contact_id       uuid REFERENCES public.contacts(id) ON DELETE SET NULL,
+  opportunity_id   uuid REFERENCES public.opportunities(id) ON DELETE SET NULL,
+  stage            text NOT NULL DEFAULT 'new',
+  lost_reason      text,
+  owner_id         uuid,
+  next_follow_up_at timestamptz,
+  expected_value_inr numeric,
+  expected_close_on date,
+  source           text NOT NULL DEFAULT 'manual',
+  idempotency_key  text,
+  created_by       uuid,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  archived_at      timestamptz,
+  CONSTRAINT crm_leads_stage_check CHECK (stage IN ('new','contacted','qualified','proposal','negotiation','won','lost')),
+  CONSTRAINT crm_leads_expected_value_check CHECK (expected_value_inr IS NULL OR expected_value_inr >= 0)
+);
+-- Repeat-business guard lives on projects (idempotency keys), not here:
+-- exactly one ACTIVE lead per opportunity; archived leads never block.
+CREATE UNIQUE INDEX IF NOT EXISTS crm_leads_one_active_per_opp
+  ON public.crm_leads (opportunity_id) WHERE opportunity_id IS NOT NULL AND archived_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS crm_leads_org_key_unique
+  ON public.crm_leads (org_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS crm_leads_org_stage_idx ON public.crm_leads (org_id, stage);
+CREATE INDEX IF NOT EXISTS crm_leads_org_owner_idx ON public.crm_leads (org_id, owner_id);
+CREATE INDEX IF NOT EXISTS crm_leads_org_followup_idx ON public.crm_leads (org_id, next_follow_up_at)
+  WHERE archived_at IS NULL AND next_follow_up_at IS NOT NULL;
+
+-- --------------------------------------------------------------------------
+-- 4. crm_activities — the single timeline for notes, calls, visits,
+--    WhatsApp messages, stage changes and follow-ups. Exactly one parent.
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.crm_activities (
+  id            uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  org_id        uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
+  lead_id       uuid REFERENCES public.crm_leads(id) ON DELETE CASCADE,
+  opportunity_id uuid REFERENCES public.opportunities(id) ON DELETE CASCADE,
+  type          text NOT NULL,
+  body          text NOT NULL DEFAULT '',
+  occurred_at   timestamptz NOT NULL DEFAULT now(),
+  due_at        timestamptz,
+  done_at       timestamptz,
+  created_by    uuid,
+  created_at    timestamptz NOT NULL DEFAULT now(),
+  CONSTRAINT crm_activities_single_parent_check CHECK (
+    ((lead_id IS NOT NULL)::int + (opportunity_id IS NOT NULL)::int) = 1
+  ),
+  CONSTRAINT crm_activities_type_check CHECK (type IN ('note','call','visit','whatsapp','stage_change','followup'))
+);
+CREATE INDEX IF NOT EXISTS crm_activities_org_lead_time_idx
+  ON public.crm_activities (org_id, lead_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS crm_activities_org_opp_time_idx
+  ON public.crm_activities (org_id, opportunity_id, occurred_at DESC);
+CREATE INDEX IF NOT EXISTS crm_activities_due_open_idx
+  ON public.crm_activities (org_id, due_at) WHERE done_at IS NULL AND due_at IS NOT NULL;
+
+-- --------------------------------------------------------------------------
+-- 5. projects — confirmed installations. Future-compatible: no project UI in
+--    M2, but the table must exist so conversions have a referential home.
+--    RESTRICT on both links: confirmed work is never cascade-deleted and a
+--    project never loses its provenance silently.
+-- --------------------------------------------------------------------------
+CREATE TABLE IF NOT EXISTS public.projects (
+  id               uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  org_id           uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT,
+  opportunity_id   uuid REFERENCES public.opportunities(id) ON DELETE RESTRICT,
+  lead_id          uuid REFERENCES public.crm_leads(id) ON DELETE RESTRICT,
+  status           text NOT NULL DEFAULT 'confirmed',
+  est_kwp          numeric,
+  confirmed_kwp    numeric,
+  est_value_inr    numeric,
+  confirmed_value_inr numeric,
+  idempotency_key  text,
+  created_by       uuid,
+  created_at       timestamptz NOT NULL DEFAULT now(),
+  updated_at       timestamptz NOT NULL DEFAULT now(),
+  archived_at      timestamptz,
+  CONSTRAINT projects_provenance_check CHECK (opportunity_id IS NOT NULL OR lead_id IS NOT NULL),
+  CONSTRAINT projects_status_check CHECK (status IN ('confirmed','active','on_hold','completed','cancelled')),
+  CONSTRAINT projects_est_kwp_check CHECK (est_kwp IS NULL OR est_kwp > 0),
+  CONSTRAINT projects_confirmed_kwp_check CHECK (confirmed_kwp IS NULL OR confirmed_kwp > 0),
+  CONSTRAINT projects_est_value_check CHECK (est_value_inr IS NULL OR est_value_inr >= 0),
+  CONSTRAINT projects_confirmed_value_check CHECK (confirmed_value_inr IS NULL OR confirmed_value_inr >= 0)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS projects_org_key_unique
+  ON public.projects (org_id, idempotency_key) WHERE idempotency_key IS NOT NULL;
+CREATE INDEX IF NOT EXISTS projects_org_status_idx ON public.projects (org_id, status);
+
+-- --------------------------------------------------------------------------
+-- 6. RLS: enabled on all five tables; one org-scoped SELECT policy each.
+--    No write policies (writes stay on the service-role server path behind
+--    requireOrgRole), no anon policies, no USING (true).
+-- --------------------------------------------------------------------------
+ALTER TABLE public.contacts ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.opportunities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crm_leads ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.crm_activities ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.projects ENABLE ROW LEVEL SECURITY;
+
+DROP POLICY IF EXISTS contacts_member_read ON public.contacts;
+CREATE POLICY contacts_member_read ON public.contacts
+  FOR SELECT TO authenticated USING (public.is_org_member(org_id));
+
+DROP POLICY IF EXISTS opportunities_member_read ON public.opportunities;
+CREATE POLICY opportunities_member_read ON public.opportunities
+  FOR SELECT TO authenticated USING (public.is_org_member(org_id));
+
+DROP POLICY IF EXISTS crm_leads_member_read ON public.crm_leads;
+CREATE POLICY crm_leads_member_read ON public.crm_leads
+  FOR SELECT TO authenticated USING (public.is_org_member(org_id));
+
+DROP POLICY IF EXISTS crm_activities_member_read ON public.crm_activities;
+CREATE POLICY crm_activities_member_read ON public.crm_activities
+  FOR SELECT TO authenticated USING (public.is_org_member(org_id));
+
+DROP POLICY IF EXISTS projects_member_read ON public.projects;
+CREATE POLICY projects_member_read ON public.projects
+  FOR SELECT TO authenticated USING (public.is_org_member(org_id));
+
+-- --------------------------------------------------------------------------
+-- 7. Conversion and merge RPCs. SECURITY INVOKER (default): they run with
+--    the caller's rights, and the only caller is the service-role server
+--    path (grants below), which bypasses RLS. Tenant isolation therefore
+--    lives INSIDE each function: every row touched is re-checked against
+--    p_org_id, parent rows are locked before re-checking, and idempotency
+--    keys make retries converge. Server Actions must still call
+--    requireOrgRole first and record audit() after success.
+-- --------------------------------------------------------------------------
+CREATE OR REPLACE FUNCTION public.crm_convert_opportunity(
+  p_org_id uuid, p_opportunity_id uuid, p_owner_id uuid DEFAULT NULL,
+  p_contact_id uuid DEFAULT NULL, p_idempotency_key text DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE
+  v_opp RECORD; v_existing RECORD; v_lead_id uuid;
+BEGIN
+  IF p_org_id IS NULL OR p_opportunity_id IS NULL THEN
+    RAISE EXCEPTION 'org and opportunity are required';
+  END IF;
+  IF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' THEN
+    RAISE EXCEPTION 'a non-empty idempotency key is required';
+  END IF;
+  SELECT o.id, o.org_id, o.status, o.archived_at INTO v_opp
+    FROM public.opportunities o WHERE o.id = p_opportunity_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'opportunity not found'; END IF;
+  IF v_opp.org_id IS DISTINCT FROM p_org_id THEN
+    RAISE EXCEPTION 'opportunity belongs to a different organization';
+  END IF;
+  IF v_opp.archived_at IS NOT NULL THEN RAISE EXCEPTION 'opportunity is archived'; END IF;
+  -- Exact replay: the same key always returns its original record.
+  SELECT l.id, l.opportunity_id, l.archived_at INTO v_existing FROM public.crm_leads l
+    WHERE l.org_id = p_org_id AND l.idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.opportunity_id IS DISTINCT FROM p_opportunity_id THEN
+      RAISE EXCEPTION 'idempotency key already used for a different opportunity';
+    END IF;
+    RETURN jsonb_build_object('lead_id', v_existing.id, 'created', false,
+      'archived', v_existing.archived_at IS NOT NULL);
+  END IF;
+  IF v_opp.status NOT IN ('saved','pursuing') THEN
+    RAISE EXCEPTION 'opportunity already converted or closed';
+  END IF;
+  -- One active lead per opportunity (partial unique index backs this up).
+  SELECT l.id INTO v_lead_id FROM public.crm_leads l
+    WHERE l.opportunity_id = p_opportunity_id AND l.archived_at IS NULL LIMIT 1 FOR UPDATE;
+  IF FOUND THEN
+    RETURN jsonb_build_object('lead_id', v_lead_id, 'created', false, 'archived', false);
+  END IF;
+  IF p_owner_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.members m WHERE m.user_id = p_owner_id AND m.org_id = p_org_id) THEN
+    RAISE EXCEPTION 'assignee is not a member of this organization';
+  END IF;
+  IF p_contact_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1 FROM public.contacts c WHERE c.id = p_contact_id AND c.org_id = p_org_id AND c.archived_at IS NULL) THEN
+    RAISE EXCEPTION 'contact not found in this organization';
+  END IF;
+  INSERT INTO public.crm_leads (org_id, contact_id, opportunity_id, stage, owner_id, source, idempotency_key)
+    VALUES (p_org_id, p_contact_id, p_opportunity_id, 'new', p_owner_id, 'opportunity', p_idempotency_key)
+    RETURNING id INTO v_lead_id;
+  INSERT INTO public.crm_activities (org_id, lead_id, type, body)
+    VALUES (p_org_id, v_lead_id, 'note', 'Converted from opportunity ' || p_opportunity_id::text);
+  UPDATE public.opportunities SET status = 'converted', updated_at = now() WHERE id = p_opportunity_id;
+  RETURN jsonb_build_object('lead_id', v_lead_id, 'created', true, 'archived', false);
+EXCEPTION WHEN unique_violation THEN
+  -- A concurrent twin committed first: return its row, or fail loudly on a
+  -- parent mismatch. This is the backstop; the lock ordering above is primary.
+  SELECT l.id, l.opportunity_id, l.archived_at INTO v_existing FROM public.crm_leads l
+    WHERE l.org_id = p_org_id AND l.idempotency_key = p_idempotency_key;
+  IF NOT FOUND THEN RAISE; END IF;
+  IF v_existing.opportunity_id IS DISTINCT FROM p_opportunity_id THEN
+    RAISE EXCEPTION 'idempotency key already used for a different opportunity';
+  END IF;
+  RETURN jsonb_build_object('lead_id', v_existing.id, 'created', false,
+    'archived', v_existing.archived_at IS NOT NULL);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.crm_convert_lead_to_project(
+  p_org_id uuid, p_lead_id uuid, p_idempotency_key text,
+  p_confirm_repeat boolean DEFAULT false,
+  p_est_kwp numeric DEFAULT NULL, p_est_value_inr numeric DEFAULT NULL,
+  p_expected_close_on date DEFAULT NULL)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE
+  v_lead RECORD; v_existing RECORD; v_project_id uuid; v_siblings int;
+BEGIN
+  IF p_org_id IS NULL OR p_lead_id IS NULL THEN
+    RAISE EXCEPTION 'org and lead are required';
+  END IF;
+  IF p_idempotency_key IS NULL OR btrim(p_idempotency_key) = '' THEN
+    RAISE EXCEPTION 'a non-empty idempotency key is required';
+  END IF;
+  IF p_est_kwp IS NOT NULL AND p_est_kwp <= 0 THEN RAISE EXCEPTION 'estimate must be positive'; END IF;
+  IF p_est_value_inr IS NOT NULL AND p_est_value_inr < 0 THEN RAISE EXCEPTION 'estimate must be non-negative'; END IF;
+  SELECT l.id, l.org_id, l.opportunity_id, l.archived_at INTO v_lead
+    FROM public.crm_leads l WHERE l.id = p_lead_id FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'lead not found'; END IF;
+  IF v_lead.org_id IS DISTINCT FROM p_org_id THEN
+    RAISE EXCEPTION 'lead belongs to a different organization';
+  END IF;
+  IF v_lead.archived_at IS NOT NULL THEN RAISE EXCEPTION 'lead is archived'; END IF;
+  -- Exact replay: the same key always returns its original project.
+  SELECT p.id, p.lead_id, p.archived_at INTO v_existing FROM public.projects p
+    WHERE p.org_id = p_org_id AND p.idempotency_key = p_idempotency_key;
+  IF FOUND THEN
+    IF v_existing.lead_id IS DISTINCT FROM p_lead_id THEN
+      RAISE EXCEPTION 'idempotency key already used for a different lead';
+    END IF;
+    RETURN jsonb_build_object('project_id', v_existing.id, 'created', false,
+      'archived', v_existing.archived_at IS NOT NULL, 'active_sibling_count', 0);
+  END IF;
+  -- Repeat business needs an explicit confirmation flag: concurrent
+  -- unconfirmed calls cannot slip past a UI dialog because the check and
+  -- the insert share this transaction under the lead row lock.
+  SELECT count(*) INTO v_siblings FROM public.projects p
+    WHERE p.lead_id = p_lead_id AND p.archived_at IS NULL;
+  IF v_siblings > 0 AND NOT coalesce(p_confirm_repeat, false) THEN
+    RAISE EXCEPTION 'repeat_confirmation_required: lead already has an active project';
+  END IF;
+  INSERT INTO public.projects (org_id, opportunity_id, lead_id, status, est_kwp, est_value_inr, idempotency_key)
+    VALUES (p_org_id, v_lead.opportunity_id, p_lead_id, 'confirmed', p_est_kwp, p_est_value_inr, p_idempotency_key)
+    RETURNING id INTO v_project_id;
+  UPDATE public.crm_leads SET stage = 'won', expected_close_on = coalesce(p_expected_close_on, expected_close_on),
+    updated_at = now() WHERE id = p_lead_id;
+  INSERT INTO public.crm_activities (org_id, lead_id, type, body)
+    VALUES (p_org_id, p_lead_id, 'stage_change', 'Marked won — project created');
+  RETURN jsonb_build_object('project_id', v_project_id, 'created', true,
+    'archived', false, 'active_sibling_count', v_siblings);
+EXCEPTION WHEN unique_violation THEN
+  SELECT p.id, p.lead_id, p.archived_at INTO v_existing FROM public.projects p
+    WHERE p.org_id = p_org_id AND p.idempotency_key = p_idempotency_key;
+  IF NOT FOUND THEN RAISE; END IF;
+  IF v_existing.lead_id IS DISTINCT FROM p_lead_id THEN
+    RAISE EXCEPTION 'idempotency key already used for a different lead';
+  END IF;
+  RETURN jsonb_build_object('project_id', v_existing.id, 'created', false,
+    'archived', v_existing.archived_at IS NOT NULL, 'active_sibling_count', 0);
+END $$;
+
+CREATE OR REPLACE FUNCTION public.crm_merge_contacts(
+  p_org_id uuid, p_survivor uuid, p_duplicate uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path = '' AS $$
+DECLARE v_moved int;
+BEGIN
+  IF p_org_id IS NULL OR p_survivor IS NULL OR p_duplicate IS NULL THEN
+    RAISE EXCEPTION 'org, surviving and duplicate contacts are required';
+  END IF;
+  IF p_survivor = p_duplicate THEN RAISE EXCEPTION 'cannot merge a contact into itself'; END IF;
+  PERFORM 1 FROM public.contacts c WHERE c.id = p_survivor AND c.org_id = p_org_id AND c.archived_at IS NULL
+    FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'surviving contact not found in this organization'; END IF;
+  PERFORM 1 FROM public.contacts c WHERE c.id = p_duplicate AND c.org_id = p_org_id AND c.archived_at IS NULL
+    FOR UPDATE;
+  IF NOT FOUND THEN RAISE EXCEPTION 'duplicate contact not found in this organization'; END IF;
+  WITH moved AS (
+    UPDATE public.crm_leads SET contact_id = p_survivor, updated_at = now()
+      WHERE contact_id = p_duplicate AND org_id = p_org_id
+    RETURNING id
+  )
+  INSERT INTO public.crm_activities (org_id, lead_id, type, body)
+    SELECT p_org_id, moved.id, 'note', 'Contact merged into another record; history preserved'
+    FROM moved;
+  GET DIAGNOSTICS v_moved = ROW_COUNT;
+  UPDATE public.contacts SET archived_at = now(), updated_at = now() WHERE id = p_duplicate;
+  RETURN jsonb_build_object('merged_leads', v_moved);
+END $$;
+
+DO $$
+DECLARE f text;
+BEGIN
+  FOREACH f IN ARRAY ARRAY['crm_convert_opportunity(uuid,uuid,uuid,uuid,text)',
+    'crm_convert_lead_to_project(uuid,uuid,text,boolean,numeric,numeric,date)',
+    'crm_merge_contacts(uuid,uuid,uuid)'] LOOP
+    EXECUTE format('REVOKE EXECUTE ON FUNCTION public.%s FROM PUBLIC, anon, authenticated', f);
+    EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO service_role', f);
+  END LOOP;
+END $$;
+
+COMMIT;
+---- END FILE 1 of 3 ----
+
+--------------------------------------------------------------------------------
+FILE 2 of 3: supabase/verify/09_verify_crm.sql (163 lines)
+--------------------------------------------------------------------------------
+
+-- ============================================================================
+-- 09_verify_crm.sql — READ-ONLY inspection for migration 09.
+-- Runs in Supabase SQL Editor or psql. Writes nothing, creates nothing.
+-- Missing objects return FALSE instead of causing a query error.
+-- Any FALSE result is a blocker. Run only after 09 applied to Preview.
+-- ============================================================================
+
+-- 1. All five tenant tables exist with org ownership ---------------------------
+SELECT 'tables_present' AS check_name,
+  (SELECT count(*) = 5 FROM information_schema.tables
+    WHERE table_schema = 'public'
+      AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')) AS ok;
+
+SELECT 'org_id_present' AS check_name,
+  (SELECT count(*) = 5 FROM information_schema.columns
+    WHERE table_schema = 'public' AND column_name = 'org_id' AND udt_name = 'uuid'
+      AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')) AS ok;
+
+SELECT 'archived_at_present' AS check_name,
+  (SELECT count(*) = 5 FROM information_schema.columns
+    WHERE table_schema = 'public' AND column_name = 'archived_at'
+      AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')) AS ok;
+
+-- 2. Named CHECK constraints ----------------------------------------------------
+-- Joined on names (never 'public.x'::regclass casts) so missing tables yield
+-- FALSE instead of an invalid-relation error.
+SELECT 'check_constraints' AS check_name,
+  (SELECT COALESCE(array_agg(k.conname ORDER BY k.conname), ARRAY[]::name[]) = ARRAY[
+    'contacts_channel_check',
+    'crm_activities_single_parent_check',
+    'crm_activities_type_check',
+    'crm_leads_expected_value_check',
+    'crm_leads_stage_check',
+    'opportunities_est_kwp_check',
+    'opportunities_est_value_check',
+    'opportunities_status_check',
+    'projects_confirmed_kwp_check',
+    'projects_confirmed_value_check',
+    'projects_est_kwp_check',
+    'projects_est_value_check',
+    'projects_provenance_check',
+    'projects_status_check'
+  ]::name[]
+  FROM pg_constraint k
+  JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public'
+    AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+    AND k.contype = 'c') AS ok;
+
+-- 3. Partial unique indexes (repeat-business + idempotency guards) ---------------
+-- Two scope-by-active-record indexes (archived rows ignored) and two
+-- idempotency-key indexes (all rows). Compared by predicate text, which the
+-- migration writes explicitly — avoids int2vector comparison pitfalls.
+SELECT 'partial_unique_scoped' AS check_name,
+  (SELECT count(*) = 2 FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND i.indisunique AND i.indpred IS NOT NULL
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%archived_at IS NULL%'
+      AND c.relname IN ('opportunities', 'crm_leads')) AS ok,
+  (SELECT count(*) = 2 FROM pg_index i
+    JOIN pg_class c ON c.oid = i.indrelid
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND i.indisunique AND i.indpred IS NOT NULL
+      AND pg_get_expr(i.indpred, i.indrelid) LIKE '%idempotency_key IS NOT NULL%'
+      AND c.relname IN ('crm_leads', 'projects')) AS keys_ok;
+
+-- 4. Foreign keys: targets and ON DELETE behavior --------------------------------
+-- Expected: 8 RESTRICT (org links, facility link, project links),
+-- 2 SET NULL (crm_leads.contact_id + opportunity_id safety net),
+-- 2 CASCADE (activities to their single parent), 0 default NO ACTION.
+-- Matched on confdeltype codes to avoid int2vector comparisons.
+SELECT 'fk_delete_actions' AS check_name,
+  ((SELECT count(*) FROM pg_constraint k
+    JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+      AND k.contype = 'f' AND k.confdeltype = 'r') = 8
+   AND (SELECT count(*) FROM pg_constraint k
+    JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+      AND k.contype = 'f' AND k.confdeltype = 'n') = 2
+   AND (SELECT count(*) FROM pg_constraint k
+    JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+      AND k.contype = 'f' AND k.confdeltype = 'c') = 2
+   AND NOT EXISTS (SELECT 1 FROM pg_constraint k
+    JOIN pg_class c ON c.oid = k.conrelid JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public' AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+      AND k.contype = 'f' AND k.confdeltype = 'a')) AS ok;
+
+SELECT c.relname AS on_table, k.conname,
+  pg_get_constraintdef(k.oid) AS definition
+  FROM pg_constraint k
+  JOIN pg_class c ON c.oid = k.conrelid
+  JOIN pg_namespace n ON n.oid = c.relnamespace
+  WHERE n.nspname = 'public' AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+    AND k.contype = 'f'
+  ORDER BY c.relname, k.conname;
+
+-- 5. RLS enabled on all five tables ----------------------------------------------
+SELECT 'rls_enabled' AS check_name,
+  (SELECT count(*) = 5 FROM pg_class c
+    JOIN pg_namespace n ON n.oid = c.relnamespace
+    WHERE n.nspname = 'public'
+      AND c.relname IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+      AND c.relkind IN ('r', 'p')
+      AND c.relrowsecurity) AS ok;
+
+-- 6. Exactly the five intended SELECT policies, no USING (true) -------------------
+SELECT 'policies_exact' AS check_name,
+  (SELECT COALESCE(array_agg(policyname ORDER BY policyname), ARRAY[]::text[]) = ARRAY[
+    'contacts_member_read',
+    'crm_activities_member_read',
+    'crm_leads_member_read',
+    'opportunities_member_read',
+    'projects_member_read'
+  ] FROM pg_policies
+    WHERE schemaname = 'public'
+      AND tablename IN ('contacts','opportunities','crm_leads','crm_activities','projects')) AS ok;
+
+SELECT schemaname, tablename, policyname, cmd, roles, qual
+  FROM pg_policies
+  WHERE schemaname = 'public'
+    AND policyname LIKE '%_member_read'
+  ORDER BY tablename;
+-- Eyeball: every qual must call is_org_member(org_id); none may be USING (true).
+
+-- 7. RPCs: signatures, invoker rights, empty search_path --------------------------------
+SELECT 'rpc_shape' AS check_name,
+  (SELECT count(*) = 3 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public'
+      AND NOT p.prosecdef
+      AND p.proconfig = ARRAY['search_path=']::text[]
+      AND ((p.proname = 'crm_convert_opportunity'
+            AND pg_get_function_identity_arguments(p.oid) = 'uuid, uuid, uuid, uuid, text')
+        OR (p.proname = 'crm_convert_lead_to_project'
+            AND pg_get_function_identity_arguments(p.oid) = 'uuid, uuid, text, boolean, numeric, numeric, date')
+        OR (p.proname = 'crm_merge_contacts'
+            AND pg_get_function_identity_arguments(p.oid) = 'uuid, uuid, uuid'))) AS ok;
+
+-- 8. RPC grants: no PUBLIC/anon/authenticated, service_role only -------------------------
+SELECT 'rpc_grants' AS check_name,
+  (SELECT count(*) = 0 FROM information_schema.role_routine_grants
+    WHERE routine_schema = 'public'
+      AND routine_name IN ('crm_convert_opportunity','crm_convert_lead_to_project','crm_merge_contacts')
+      AND grantee IN ('PUBLIC','anon','authenticated')) AS ok,
+  (SELECT count(*) = 3 FROM information_schema.role_routine_grants
+    WHERE routine_schema = 'public'
+      AND routine_name IN ('crm_convert_opportunity','crm_convert_lead_to_project','crm_merge_contacts')
+      AND grantee = 'service_role' AND privilege_type = 'EXECUTE') AS grants_ok;
+
+-- 9. No new SECURITY DEFINER surface introduced by migration 09 ------------------------------
+SELECT 'no_new_definer' AS check_name,
+  (SELECT count(*) = 0 FROM pg_proc p
+    JOIN pg_namespace n ON n.oid = p.pronamespace
+    WHERE n.nspname = 'public' AND p.prosecdef
+      AND p.proname IN ('crm_convert_opportunity','crm_convert_lead_to_project','crm_merge_contacts')) AS ok;
+
+-- ============================================================================
+-- END — READ-ONLY VERIFICATION
+-- ============================================================================
+---- END FILE 2 of 3 ----
+
+--------------------------------------------------------------------------------
+FILE 3 of 3: supabase/sql/09_crm_rollback.sql (43 lines)
+--------------------------------------------------------------------------------
+
+-- ============================================================================
+-- 09_crm_rollback.sql — MANUAL-ONLY rollback for 09_crm_foundation.sql.
+--
+-- NEVER executed automatically. Never referenced by any migration runner.
+-- Run ONLY by explicit human approval, ONLY against the Preview project
+-- (sdqviulivyswrasldkgs), and ONLY after confirming no production data
+-- depends on these tables.
+--
+-- WHAT THIS DOES (destructive — read fully before running):
+--  - Drops the 5 RLS policies created by migration 09.
+--  - Drops the 3 conversion/merge RPCs created by migration 09.
+--  - Drops the 5 CRM tables in reverse dependency order.
+-- Untracked side effects: audit_log rows written by app code that reference
+-- CRM ids remain (they are plain text targets, not foreign keys) — this is
+-- intentional, audit history must survive a schema rollback.
+-- WHAT THIS DOES NOT TOUCH: shared corpus tables, tenant org tables from
+-- migration 08 (organizations, members, subscriptions, reservation_requests,
+-- audit_log), functions, policies, or grants created by any other migration.
+-- ============================================================================
+
+BEGIN;
+
+-- Policies first (depend on nothing else once listed here explicitly).
+DROP POLICY IF EXISTS contacts_member_read ON public.contacts;
+DROP POLICY IF EXISTS opportunities_member_read ON public.opportunities;
+DROP POLICY IF EXISTS crm_leads_member_read ON public.crm_leads;
+DROP POLICY IF EXISTS crm_activities_member_read ON public.crm_activities;
+DROP POLICY IF EXISTS projects_member_read ON public.projects;
+
+-- Functions next (exact signatures as created by migration 09).
+DROP FUNCTION IF EXISTS public.crm_convert_opportunity(uuid, uuid, uuid, uuid, text);
+DROP FUNCTION IF EXISTS public.crm_convert_lead_to_project(uuid, uuid, text, boolean, numeric, numeric, date);
+DROP FUNCTION IF EXISTS public.crm_merge_contacts(uuid, uuid, uuid);
+
+-- Tables last, reverse dependency order: activities and projects reference
+-- leads and opportunities; leads reference contacts and opportunities.
+DROP TABLE IF EXISTS public.crm_activities;
+DROP TABLE IF EXISTS public.projects;
+DROP TABLE IF EXISTS public.crm_leads;
+DROP TABLE IF EXISTS public.opportunities;
+DROP TABLE IF EXISTS public.contacts;
+
+COMMIT;
+---- END FILE 3 of 3 ----
+
+================================================================================
+SECTION B — AUTOMATED STATIC AUDIT (evidence commands + results)
+All checks below were executed as read-only repository inspection.
+No database was contacted. No SQL was executed.
+================================================================================
+
+B1. Migration transaction boundaries ................................. PASS
+  Evidence: single top-level `BEGIN;` at migration line 32; single top-level
+  `COMMIT;` as the final statement; every intermediate BEGIN belongs to a
+  DO/FUNCTION body. Verified: no bare COMMIT/ROLLBACK pairs mid-file, no
+  autocommit DDL outside the transaction wrapper.
+  Files: 09_crm_foundation.sql:32, :END.
+
+B2. All five tenant tables present, org-owned ........................ PASS
+  Evidence: CREATE TABLE IF NOT EXISTS public.{contacts, opportunities,
+  crm_leads, crm_activities, projects}; each carries
+  `org_id uuid NOT NULL REFERENCES public.organizations(id) ON DELETE RESTRICT`.
+  No table lacks org_id. No table without archival support.
+
+B3. Organization foreign keys (mandatory, non-optional) ............... PASS
+  8 org FKs total (5 tables: contacts, opportunities(1x; facility ref is
+  separate), crm_leads, crm_activities, projects): all
+  `REFERENCES public.organizations(id) ON DELETE RESTRICT`.
+  Precondition block aborts the whole migration if organizations.id lacks a
+  unique constraint/PK (named error, before any DDL). No silent omission path.
+
+B4. RLS policies: exactly five, SELECT-only, no USING (true) .......... PASS
+  Evidence: 5× `CREATE POLICY <table>_member_read ... FOR SELECT TO
+  authenticated USING (public.is_org_member(org_id));`
+  No policy grants INSERT/UPDATE/DELETE; no anon policies; no USING (true)
+  anywhere in the file (searched; zero matches outside comments).
+
+B5. RPC definitions (3) with invoker rights + empty search_path ....... PASS
+  crm_convert_opportunity(uuid,uuid,uuid,uuid,text),
+  crm_convert_lead_to_project(uuid,uuid,text,boolean,numeric,numeric,date),
+  crm_merge_contacts(uuid,uuid,uuid). Each declares
+  `RETURNS jsonb LANGUAGE plpgsql SET search_path = ''`, with NO
+  SECURITY DEFINER clause (verified: zero occurrences outside comments).
+  Default (invoker) rights + service_role-only grant = least privilege,
+  matching the 03_pipeline.sql precedent, and correct here because tenant
+  isolation is enforced by explicit p_org_id checks inside each function
+  rather than by per-user RLS evaluation.
+
+B6. Execution grants ................................................ PASS
+  Single DO block revokes EXECUTE FROM PUBLIC, anon, authenticated and
+  grants EXECUTE TO service_role only, for all three exact signatures.
+  searched: no GRANT to any other role; no GRANT without prior REVOKE.
+
+B7. Idempotency keys ................................................. PASS
+  Required non-empty by explicit guard in both conversion RPCs
+  (RAISE on NULL/blank). Scoped (org_id, key) via partial unique indexes
+  with `WHERE idempotency_key IS NOT NULL`. Parent-bound: replay returns
+  stored record only when stored parent matches, else named conflict error.
+  Repeat path: explicit p_confirm_repeat flag checked inside the same
+  transaction as the sibling count under the parent row lock.
+
+B8. Opportunity conversion locking ................................... PASS
+  Row is locked (FOR UPDATE) before the replay check, the status check,
+  and the active-lead check; writes (lead, activity, status flip) follow
+  in the same transaction. EXCEPTION WHEN unique_violation re-selects and
+  returns-or-raises deterministically. Converted/archived states reject
+  with named errors; archived rows are re-readable but never resurrected
+  by replay (returned with created:false, archived:true).
+
+B9. Repeat-project confirmation cannot be bypassed .................... PASS
+  Gate `IF v_siblings > 0 AND NOT coalesce(p_confirm_repeat, false)` runs
+  inside the transaction after SELECT ... FOR UPDATE on the lead row, so
+  concurrent unconfirmed calls serialize and both fail; confirmed twins
+  converge via the idempotency unique index + EXCEPTION handler.
+
+B10. Contact merge same-org enforcement ............................... PASS
+  Both contacts locked and verified (org match + unarchived) before any
+  write; self-merge rejected; moves scoped by org_id; duplicate archived
+  only after leads are repointed; per-lead activity notes written from
+  the moved set. Human-invoked only (no triggers, no cascades).
+
+B11. Atomic entity/activity/status writes ............................. PASS
+  Each RPC performs all writes in its single transaction; any RAISE rolls
+  back everything. No partial-conversion state is reachable. Audit writes
+  are intentionally OUT of band (app-layer audit() after success), so a
+  logging failure can never roll back business data — documented tradeoff.
+
+B12. Preconditions fail closed with named errors ...................... PASS
+  Table-existence guard runs before any regclass cast (no bare
+  invalid-relation errors); organizations.id uniqueness; msme_leads.lead_id
+  bigint + unique; members duplicate + uniqueness (08 prerequisite);
+  incompatible-legacy-table guard. Every branch raises a named error
+  identifying the exact dashboard fix.
+
+B13. Rollback dependency order ........................................ PASS
+  Policies (no deps) -> functions (exact signatures) -> tables in reverse
+  dependency order: activities, projects, leads, opportunities, contacts.
+  Every DROP is IF EXISTS; single transaction; audit_log untouched
+  (intentional — audit history must survive rollback).
+
+B14. Verification script is read-only .................................. PASS
+  09_verify_crm.sql contains zero INSERT/UPDATE/DELETE/CREATE/DROP/ALTER/
+  GRANT/REVOKE statements (only in header comments). All catalog checks
+  avoid 'public.x'::regclass casts (join-based), so missing objects yield
+  FALSE instead of errors. FK action counts derived from confdeltype
+  codes (8 RESTRICT / 2 SET NULL / 2 CASCADE / 0 default) — no fragile
+  int2vector equality.
+
+================================================================================
+SECTION C — CROSS-FILE CONSISTENCY
+================================================================================
+
+C1. Every migration object is verified.
+  - 5 tables: checked by tables_present/org_id_present/archived_at_present.
+  - 14 CHECK constraints: exact-name array match (contacts 1, activities 2,
+    leads 2, opportunities 3, projects 6).
+  - 4 partial unique indexes: 2 archived-scoped + 2 key-scoped, matched by
+    predicate text (avoids int2vector comparison, documented in-file).
+  - 12 FKs: 8 RESTRICT / 2 SET NULL / 2 CASCADE / 0 default, by confdeltype.
+  - 5 policies: exact-name match; qual eyeball query included; USING(true)
+    absence enforced by the exact-name match (any broad policy would break
+    the count... see C5 note below).
+  - 3 RPCs: exact signature strings, invoker rights, empty search_path,
+    service_role-only grants, zero new SECURITY DEFINER surface.
+
+C2. Every created object is accounted for in rollback.
+  Migration creates: 5 tables, 5 policies, 3 functions (+grants, which die
+  with the functions), 16 indexes (all table-bound, die with tables),
+  0 standalone objects. Rollback drops: 5 policies, 3 functions (exact
+  signatures), 5 tables in reverse dependency order. Delta: NONE missing.
+  Indexes need no separate drops (table-bound). Grants need no revoke
+  (die with functions).
+
+C3. Names match across files.
+  Policy names identical (5x *_member_read). Function signatures identical
+  (verified character-for-character against the CREATE statements).
+  Index names in migration match the documented inventory; rollback drops
+  none by name (table drops cascade them) — consistent.
+
+C4. No unexpected schema objects.
+  Migration creates ONLY: 5 tables (+their inline constraints/indexes),
+  3 functions, 5 policies, grants on those functions. No triggers, no
+  views, no types, no extensions, no schema changes, no corpus objects.
+
+C5. Known verification-script limitation (NOT a blocker, documented).
+  policies_exact compares the exact 5-name set restricted to the 5
+  tables; a broad USING(true) policy on one of these tables would change
+  the array and FAIL the check (good). A broad policy on any OTHER table
+  is out of scope for this migration's verification (unchanged posture
+  from 08, which owns the shared tables).
+
+================================================================================
+SECTION D — FINDINGS
+================================================================================
+
+[BLOCKER] None. No blocking issue found in any of the three files.
+
+[WARNING-1] Precondition depends on live dashboard state that static review
+  cannot confirm (organizations.id uniqueness/PK, msme_leads.lead_id type +
+  uniqueness, members.user_id uniqueness from 08). File: 09_crm_foundation.sql,
+  lines 34-119 (Section 0). Mitigation already in-file: every check fails
+  closed with a named dashboard fix before any DDL runs. Action: confirm
+  these pass on first Preview run and paste the output; do NOT assume them.
+
+[WARNING-2] Verify script cannot prove RLS enforcement end-to-end; only the
+  live 10-case matrix (separate file, already executed per operator report)
+  exercises actual cross-tenant reads/writes. File: 09_verify_crm.sql
+  (whole file). This bundle does NOT substitute for that matrix.
+
+[WARNING-3] Rollback drops data by design (DROP TABLE). File:
+  09_crm_rollback.sql. Mitigation in-file: manual-only header, explicit
+  consequence list, audit_log preservation note. Never automate.
+
+[PASS] All Section B checks (B1–B14). See evidence locators above.
+
+================================================================================
+SECTION E — FINAL STATUS
+================================================================================
+
+- Files inspected (read-only; contents above are verbatim copies):
+  supabase/sql/09_crm_foundation.sql (484 lines, SHA256 in header)
+  supabase/verify/09_verify_crm.sql (163 lines, SHA256 in header)
+  supabase/sql/09_crm_rollback.sql (43 lines, SHA256 in header)
+- Changes made: ONE new file — this review bundle itself
+  (supabase/review/M1_MIGRATION09_REVIEW_BUNDLE.txt). The three reviewed
+  files were NOT modified. No other files touched.
+- Static checks performed: transaction balance (1 BEGIN / 1 COMMIT per
+  executable file); $$ delimiter balance (7 pairs migration; 0 elsewhere);
+  paren/comment/string audit (all imbalances traced to comments and
+  multi-line statements; zero unbalanced code constructs); per-line
+  anomalous-construct scan; cross-file name/signature/count reconciliation
+  (Sections C1–C5); deprecation-pattern scan (no int2vector equality, no
+  regclass casts in the verify script, no GRANT without REVOKE).
+- Remaining blockers: (1) live Preview execution + pasted output for the
+  migration, the verify script, and the already-reported 10-case matrix;
+  (2) organizational key metadata confirmation is embedded as runtime
+  preconditions, not assumed. No code blockers.
+- Git status at bundle completion: branch phase0, in sync with
+  origin/phase0; three new untracked files (09_crm_foundation.sql,
+  09_verify_crm.sql, 09_crm_rollback.sql) + this bundle (4th, untracked).
+  No tracked file modified. No commit, push, merge, or deploy performed.
+- Confirmation: NO database was contacted. NO SQL was executed. NO
+  Production access occurred. NO credentials were requested, used, or
+  exposed. This bundle was assembled purely from local file reads.
+
+STOP. Awaiting approval. Do NOT apply migration 09 without explicit go-ahead.
+---- END OF REVIEW BUNDLE ----

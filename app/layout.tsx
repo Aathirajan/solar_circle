@@ -1,23 +1,32 @@
-import type { Metadata } from 'next';
-import '@fontsource/archivo/600.css';
-import '@fontsource/archivo/800.css';
+import type { Metadata, Viewport } from 'next';
+import { Montserrat } from 'next/font/google';
 import '@fontsource/inter/400.css';
+import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import { getViewer } from '@/lib/viewer';
 import Nav from '@/components/Nav';
 import './globals.css';
 
-export const metadata: Metadata = { title: 'SolarCircle · Tamil Nadu rooftop solar territories', description: 'Verified C&I rooftop solar leads by pincode for EPCs in Tamil Nadu.' };
+// Brand display face (brand kit: Montserrat 700/800). next/font self-hosts it at build time: no runtime font request.
+const montserrat = Montserrat({ subsets: ['latin'], weight: ['600', '700', '800'], variable: '--font-montserrat', display: 'swap' });
+
+export const metadata: Metadata = {
+  title: 'SolarCircle · Verified rooftop solar leads for EPCs', description: 'Verified C&I rooftop solar leads by pincode for solar EPCs in Tamil Nadu.',
+  icons: { icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/favicon.ico', sizes: 'any' }], apple: '/apple-touch-icon.png' },
+  manifest: '/site.webmanifest',
+};
+export const viewport: Viewport = { themeColor: '#0A3B2A' };
 
 export default async function RootLayout({ children }: { children: React.ReactNode }) {
   const v = await getViewer();
   return (
-    <html lang="en">
-      <body>
+    // Browser extensions (Grammarly, Scribe) add attributes to <html>/<body> before hydration.
+    <html lang="en" className={montserrat.variable} suppressHydrationWarning>
+      <body suppressHydrationWarning>
         <Nav signedIn={!!v.userId} label={v.orgName} isAdmin={v.isAdmin} />
         {children}
-        <footer className="wrap band foot">
-          <p>Sources: Udyam MSME registrations and MCA company master data (data.gov.in, Government of India); roof footprints from Google Open Buildings v3 (CC BY 4.0); industrial estates © OpenStreetMap contributors (ODbL); business listing checks via Google Maps Platform; roof area and yearly energy from the Google Solar API. Base map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.</p>
+        <footer className="wrap foot" style={{ paddingBottom: 32 }}>
+          <p><b>Data sources.</b> Udyam MSME registrations and MCA company master data (data.gov.in, Government of India); roof footprints from Google Open Buildings v3 (CC BY 4.0); industrial estates © OpenStreetMap contributors (ODbL); business listing checks via Google Maps Platform; roof area and yearly energy from the Google Solar API. Base map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.</p>
         </footer>
       </body>
     </html>

@@ -8,7 +8,7 @@ export default function ConfirmButton({ label, message, small }: { label: string
   const [armed, setArmed] = useState(false);
   if (!armed) return <button type="button" className={small ? 'btn small' : 'btn'} onClick={() => setArmed(true)}>{label}</button>;
   return (
-    <span style={{ display: 'inline-flex', gap: 6, alignItems: 'center' }}>
+    <span style={{ display: 'inline-flex', gap: 8, alignItems: 'center' }}>
       <button type="submit" className={small ? 'btn small' : 'btn'}>{message}</button>
       <button type="button" className={small ? 'btn small' : 'btn'} onClick={() => setArmed(false)}>Keep</button>
     </span>

@@ -57,6 +57,24 @@ export async function imagery(roofId: number) {
   return data || [];
 }
 
+export type RoofFootprint = {
+  geo: import('./footprint-geo').MultiPolygonGeo | null; area_m2: number; confidence: number | null; source_version: string; acquired_on: string;
+  source: { dataset: string; provider: string; version: string | null; licence: string; licence_url: string | null; attribution: string } | null;
+};
+/** Detected building outline for one roof (Open Buildings). Read-only, service role; call only after the subscriber gate. */
+export async function roofFootprint(roofId: number): Promise<RoofFootprint | null> {
+  const { toFootprintGeo } = await import('./footprint-geo');
+  const { data, error } = await db().from('roof_footprints')
+    .select('geojson:footprint::json, area_m2, confidence, source_version, acquired_on, roof_sources(dataset, provider, version, licence, licence_url, attribution)')
+    .eq('roof_id', roofId).maybeSingle();
+  if (error || !data) { if (error) console.error('roof footprint lookup failed:', error.message); return null; }
+  const d = data as unknown as { geojson: unknown; area_m2: number | string; confidence: number | string | null; source_version: string; acquired_on: string;
+    roof_sources: RoofFootprint['source'] | RoofFootprint['source'][] };
+  const src = Array.isArray(d.roof_sources) ? d.roof_sources[0] ?? null : d.roof_sources;
+  return { geo: toFootprintGeo(d.geojson), area_m2: Number(d.area_m2), confidence: d.confidence == null ? null : Number(d.confidence),
+    source_version: d.source_version, acquired_on: d.acquired_on, source: src };
+}
+
 export type Verification = {
   id: number; lead_id: number; roof_id: number | null; verdict: string;
   imagery_seen_on: string | null; map_link: string | null; note: string | null;
@@ -73,3 +91,39 @@ export async function verifications(leadId: number): Promise<Verification[]> {
   }
   return (data || []) as Verification[];
 }
+
+/** Public sample lead for the landing page. Masking happens HERE, server-side and before caching:
+ * only the first two letters of the company name ever leave this function; no address, CIN or coordinates. */
+export type SampleLead = { nameShown: string; nameHidden: string; pincode: string; corporation: string; postOffices: string | null;
+  roofM2: number | null; kwp: number | null; kwhYear: number | null; imagery: string | null; mcaActive: boolean; googleOpen: boolean;
+  noPanels: boolean; footprint: [number, number][][] | null };
+export const sampleLead = unstable_cache(async (): Promise<SampleLead | null> => {
+  const { maskName } = await import('./territory');
+  const { data, error } = await db().from('app_leads')
+    .select('enterprise_name, pincode, roof_id, roof_sqft, planning_kwp, kwh_ac_year_est, solar_imagery, mca_status, google_match, google_status, existing_solar')
+    .eq('satellite_grade', 'Prime').eq('existing_solar', 'No').eq('mca_status', 'Active').eq('google_match', 'found').eq('google_status', 'OPERATIONAL')
+    .not('roof_id', 'is', null).not('kwh_ac_year_est', 'is', null)
+    .order('planning_kwp', { ascending: false, nullsFirst: false }).limit(5);
+  if (error) { console.error('sample lead lookup failed:', error.message); return null; }
+  for (const l of data || []) {
+    const fp = await roofFootprint(l.roof_id as number);
+    if (!fp?.geo) continue;
+    const pin = await db().from('pincode_stats').select('corporation, post_offices').eq('pincode', l.pincode).maybeSingle();
+    const m = maskName(l.enterprise_name as string | null);
+    return { nameShown: m.shown, nameHidden: m.hidden, pincode: l.pincode as string, corporation: (pin.data?.corporation as string) || '',
+      postOffices: (pin.data?.post_offices as string | null) ?? null,
+      roofM2: fp.area_m2 || (l.roof_sqft ? Number(l.roof_sqft) * 0.092903 : null), kwp: l.planning_kwp == null ? null : Number(l.planning_kwp),
+      kwhYear: l.kwh_ac_year_est == null ? null : Number(l.kwh_ac_year_est), imagery: (l.solar_imagery as string | null) ?? null,
+      mcaActive: true, googleOpen: true, noPanels: true, footprint: fp.geo.coordinates[0] };
+  }
+  return null;
+}, ['sample-lead-v2'], { revalidate: 3600, tags: ['pincode-stats'] });
+
+/** Latest business check across all leads (Google Maps status), as an ISO date. Drives "Data refreshed". */
+export const dataRefreshedOn = unstable_cache(async (): Promise<string | null> => {
+  // Base table, not the app_leads view: ordering the 9-way join view over every lead is too slow for a page render.
+  const { data, error } = await db().from('google_place_checks').select('checked_on').not('checked_on', 'is', null)
+    .order('checked_on', { ascending: false }).limit(1).maybeSingle();
+  if (error) console.error('data refresh date lookup failed:', error.message);
+  return (data?.checked_on as string | null) ?? null;
+}, ['data-refreshed'], { revalidate: 3600, tags: ['pincode-stats'] });
