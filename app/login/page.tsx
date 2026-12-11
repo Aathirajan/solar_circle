@@ -14,8 +14,8 @@ export default function Login() {
   async function send(e: React.FormEvent) {
     e.preventDefault(); setErr(''); setBusy(true);
     try {
-      const site = process.env.NEXT_PUBLIC_SITE_URL || window.location.origin;
-      const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${site}/auth/callback` } });
+      // Back to the site the visitor is on (the project URL in production, localhost in dev).
+      const { error } = await browserClient().auth.signInWithOtp({ email, options: { emailRedirectTo: `${window.location.origin}/auth/callback` } });
       if (error) setErr(error.message); else setSent(true);
     } catch (err) {
       // Misconfiguration (e.g. a secret key in the publishable variable) surfaces here, never as a silent hang.

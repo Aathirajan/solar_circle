@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { authCallbackUrl } from '@/lib/site';
 import { db } from '@/lib/supabase/admin';
 import { requirePlatformAdmin, isEmail, isPincode, isUuid, seatGrantDecision, memberLinkDecision, transferDecision, isUniqueViolation, audit } from '@/lib/authz';
 
@@ -31,8 +32,7 @@ export async function addMember(f: FormData) {
   }
   if (m) await db().from('members').update({ org_id: org }).eq('user_id', (m as { user_id: string }).user_id);
   else {
-    const site = process.env.NEXT_PUBLIC_SITE_URL || '';
-    const { data, error } = await db().auth.admin.inviteUserByEmail(email, { redirectTo: `${site}/auth/callback` });
+    const { data, error } = await db().auth.admin.inviteUserByEmail(email, { redirectTo: authCallbackUrl() });
     if (!error && data.user) await db().from('members').upsert({ user_id: data.user.id, email, org_id: org, role: 'buyer' });
   }
   await audit('member.linked', { orgId: org, target: email });

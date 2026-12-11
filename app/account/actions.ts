@@ -1,5 +1,6 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { authCallbackUrl } from '@/lib/site';
 import { db } from '@/lib/supabase/admin';
 import { getViewer } from '@/lib/viewer';
 import { requireOrgRole, isEmail, audit } from '@/lib/authz';
@@ -33,8 +34,7 @@ export async function inviteMember(f: FormData) {
     if (row.org_id === v.orgId) throw new Error('that account is already on your team');
     await db().from('members').update({ org_id: v.orgId, role }).eq('user_id', row.user_id).is('org_id', null);
   } else {
-    const site = process.env.NEXT_PUBLIC_SITE_URL || '';
-    const { data, error } = await db().auth.admin.inviteUserByEmail(email, { redirectTo: `${site}/auth/callback` });
+    const { data, error } = await db().auth.admin.inviteUserByEmail(email, { redirectTo: authCallbackUrl() });
     if (error || !data.user) throw new Error('could not send the invite, try again');
     await db().from('members').insert({ user_id: data.user.id, email, org_id: v.orgId, role });
   }

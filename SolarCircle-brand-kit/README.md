@@ -31,7 +31,7 @@ Rule of thumb: about 60% white or mist, 30% brand green and 10% lime. Lime is th
 - `logo/` holds the full logo on dark, on light, and in single-colour green and white (SVG and 4x PNG), plus the mark on its own. The wordmark is outlined, so it needs no font.
 - `favicon/` holds `favicon.svg`, `.ico`, 16/32 PNG, `apple-touch-icon.png`, 192/512 icons and `site.webmanifest`.
 - `icons/` holds the line icons, which use `currentColor`, so set `color` to recolour them.
-- `images/` holds the QR code for https://solarcircle.pro and the rooftop photo crop. The photo is low-resolution, so use it only for small mockups and get a full-size photo for the hero.
+- `images/` holds the QR code for https://solar-circle.vercel.app (`qr-solar-circle.svg` / `.png`) and the rooftop photo crop. The photo is low-resolution, so use it only for small mockups and get a full-size photo for the hero.
 - `tokens/` holds `tokens.css` (CSS variables plus ready-made button and accent classes), `tailwind.preset.js` and `tokens.json`.
 
 ## Drop-in `<head>`

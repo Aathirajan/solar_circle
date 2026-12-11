@@ -1,9 +1,10 @@
 import { allPincodes } from '@/lib/data';
 
-const site = process.env.NEXT_PUBLIC_SITE_URL || 'http://localhost:3000';
+import { siteUrl } from '@/lib/site';
 
 /** Public acquisition surface only: territories. Lead pages stay out (gated + noindex). */
 export default async function sitemap() {
+  const site = siteUrl();
   const pins = await allPincodes().catch(() => []);
   return [
     { url: `${site}/`, changeFrequency: 'weekly' as const, priority: 1 },

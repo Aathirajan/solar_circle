@@ -2,6 +2,8 @@
 
 Verified C&I rooftop solar leads for Tamil Nadu, sold by pincode. Next.js 15 (App Router) on Supabase.
 
+Live: **https://solar-circle.vercel.app** (the project URL; `lib/site.ts` uses it for every absolute link).
+
 ## What's in it
 
 | Route | Who | What |
@@ -25,7 +27,7 @@ npm run dev                   # http://localhost:3000
 ```
 
 ### Supabase settings (dashboard)
-- **Authentication → URL Configuration**: set *Site URL* to your site (e.g. `http://localhost:3000` while testing) and add `<site>/auth/callback` to *Redirect URLs*.
+- **Authentication → URL Configuration**: set *Site URL* to `https://solar-circle.vercel.app` and add `https://solar-circle.vercel.app/auth/callback` (plus `http://localhost:3000/auth/callback` for local dev) to *Redirect URLs*.
 - Emails sent by Supabase's built-in mailer are rate-limited; add your own SMTP under **Authentication → Emails** before inviting buyers.
 
 ### Satellite view on lead pages
@@ -51,4 +53,4 @@ Main objects:
 Google Maps Platform content (listing name, address, location) may be kept 30 days; `google_checks_due` lists what needs refreshing. The CSV export leaves Google listing fields out for that reason.
 
 ## Deploy
-Vercel works out of the box: import the repo, add the same environment variables (use the production URL for `NEXT_PUBLIC_SITE_URL`), and add the production `/auth/callback` URL in Supabase.
+Vercel works out of the box: import the repo, add the same environment variables (set `NEXT_PUBLIC_SITE_URL=https://solar-circle.vercel.app`), and add the production `/auth/callback` URL in Supabase.
