@@ -3,8 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { pincode as getPin, pincodeLeads, pincodeRoofs } from '@/lib/data';
 import { getViewer, canSeePincode } from '@/lib/viewer';
-import { inr, mwp, gwh, num, GRADE_COLOR } from '@/lib/format';
-import { OFFER_LABEL, offerPrice } from '@/lib/offer';
+import { mwp, gwh, num, GRADE_COLOR } from '@/lib/format';
 import PinMap from '@/components/PinMap';
 import ReserveForm from '@/components/ReserveForm';
 import LeadBadges from '@/components/LeadBadges';
@@ -24,7 +23,7 @@ export async function generateMetadata({ params }: { params: Promise<{ pincode: 
   const n = (p.va || 0) + (p.vb || 0);
   return {
     title: `${p.pincode} · ${p.corporation} — ${n} verified rooftop solar leads · SolarCircle`,
-    description: `Subscribe to pincode ${p.pincode} (${p.corporation}): ${n} verified C&I rooftop solar leads, ${p.roofs_10k} roofs over 10,000 sq ft, from ${inr(offerPrice(p.tier))}/month.`,
+    description: `Subscribe to pincode ${p.pincode} (${p.corporation}): ${n} verified C&I rooftop solar leads, ${p.roofs_10k} roofs over 10,000 sq ft.`,
   };
 }
 
@@ -52,7 +51,6 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
     [`${gwh(p.kwh_year)} GWh`, 'yearly solar energy (Google Solar model)', true], [num(p.closed_removed), 'closed companies removed']];
   const full_up = exclusiveTaken || sharedTaken >= 3;
   const seatNote = full_up ? 'Fully booked right now. Reserve to join the waitlist.' : sharedTaken > 0 ? 'Limited availability. Reserve soon.' : 'Available now.';
-  const price = offerPrice(p.tier);
   return (
     <main className="wrap band">
       <p className="crumb"><Link href="/">Territories</Link> / {p.pincode}</p>
@@ -63,8 +61,7 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
           <p className="note" style={{ margin: '8px 0 0' }}>{p.post_offices}</p>
         </div>
         <div className="buy">
-          <span className="offer">{OFFER_LABEL}</span>
-          <div className="bigprice">{inr(price)}<small>/month</small></div>
+          <div className="bigprice alt">Priced per pincode, per month</div>
           <p className="offer-note" style={{ margin: 0 }}>Every verified lead in {p.pincode}</p>
           <p className="note" style={{ margin: 0 }}>{seatNote}</p>
           {!full && <a className="btn primary" href="#reserve">Reserve territory</a>}
@@ -103,9 +100,9 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
       {!full && v.orgId && <p className="note">Once your org holds a seat on {p.pincode}, every verified lead here gets a Save to CRM button.</p>}
       <p className="note">kWp is the lower of our roof estimate and Google Solar&apos;s maximum layout; kWh/yr is Google Solar&apos;s estimate for that layout. Panels installed after the imagery date will not show, so top leads are phone-checked before hand-over.</p>
       {!full && <section id="reserve" className="two panel" style={{ marginTop: 28 }}>
-        <div><p className="eyebrow">Reservation</p><h2>Reserve {p.pincode}</h2><p>{OFFER_LABEL}: {inr(price)}/month for every verified lead in this pincode, with roof data, capacity estimates and company checks. Leave your details and we will call you to start.</p>
+        <div><p className="eyebrow">Reservation</p><h2>Reserve {p.pincode}</h2><p>Every verified lead in this pincode, with roof data, capacity estimates and company checks. Leave your details and we will call you with pricing and to start.</p>
           {!v.userId && <p className="note">Already subscribed? <Link href="/login">Sign in</Link> to see every lead.</p>}</div>
-        <ReserveForm pincode={p.pincode} price={`${inr(price)}/month`} />
+        <ReserveForm pincode={p.pincode} />
       </section>}
     </main>
   );

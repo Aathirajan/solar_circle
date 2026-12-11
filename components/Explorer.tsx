@@ -3,7 +3,6 @@ import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import type { MapPoint } from './MapView';
 import { inr, num, TIER_COLOR } from '@/lib/format';
-import { offerPrice } from '@/lib/offer';
 import { TIERS, areaTitle, mwpText, regionOf } from '@/lib/territory';
 import TerritoryMap from './territory/TerritoryMap';
 import TerritoryList from './territory/TerritoryList';
@@ -43,7 +42,7 @@ export default function Explorer({ rows }: { rows: PinRow[] }) {
   const points: MapPoint[] = useMemo(() => list.filter((r) => r.lat && r.lng).map((r) => ({
     id: r.pincode, lat: r.lat!, lng: r.lng!, color: TIER_COLOR[r.tier || 'Bronze'] || TIER_COLOR.Bronze, radius: 4 + Math.sqrt(r.planning_kwp / maxK) * 18,
     label: `${areaTitle(r.post_offices, r.corporation)} · ${r.pincode}`,
-    sub: `${r.tier} · ${inr(offerPrice(r.tier))}/month · ${num(r.va + r.vb)} leads · ${mwpText(r.planning_kwp)}`,
+    sub: `${r.tier} · ${num(r.va + r.vb)} leads · ${mwpText(r.planning_kwp)}`,
     href: `/p/${r.pincode}`, ring: r.owned })), [list, maxK]);
   const filtered = !!(q || region || tier);
   const clear = () => { setQ(''); setRegion(''); setTier(''); };

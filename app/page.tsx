@@ -4,8 +4,7 @@ import SampleLeadCard from '@/components/landing/SampleLeadCard';
 import { FaqSection, HowStrip, PainCards } from '@/components/landing/Sections';
 import { allPincodes, dataRefreshedOn, sampleLead } from '@/lib/data';
 import { getViewer } from '@/lib/viewer';
-import { inr, mwp, num } from '@/lib/format';
-import { OFFER_LABEL, OFFER_MONTHLY } from '@/lib/offer';
+import { mwp, num } from '@/lib/format';
 import { monthYear, regionOf } from '@/lib/territory';
 import { SALES_PHONE, SALES_WHATSAPP, hasRealNumber, telHref, waHref } from '@/lib/contact';
 
@@ -19,14 +18,14 @@ export default async function Home() {
   // `rank` keeps the server's opportunity order (allPincodes sorts by value) without sending internal list prices to the browser.
   const rows: PinRow[] = sellable.map((s, i) => ({ pincode: s.pincode, corporation: s.corporation, post_offices: s.post_offices, lat: s.lat, lng: s.lng, tier: s.tier,
     rank: i, va: s.va, vb: s.vb, planning_kwp: s.planning_kwp, prime_good_roofs: s.prime_good_roofs, owned: v.pincodes.has(s.pincode) }));
-  const plans: [string, number][] = [['Platinum', OFFER_MONTHLY.Platinum], ['Gold', OFFER_MONTHLY.Gold], ['Silver & Bronze', OFFER_MONTHLY.Silver]];
+  const included = ['Every verified lead in the pincode', 'Roof data and capacity estimates', 'Company checks and the CRM'];
   const refreshedLabel = monthYear(refreshed);
   return (
     <main>
       <section className="top hero"><div className="wrap hero-grid">
         <div>
           <p className="eyebrow">For solar EPCs · Tamil Nadu C&amp;I rooftops</p>
-          {/* TODO(owner): the expo plan is shared (max 3 EPCs per pincode), so no "One EPC per pincode" badge here. */}
+          {/* TODO(owner): a pincode is a shared seat (max 3 EPCs), so no "One EPC per pincode" badge here. */}
           <h1>Stop cold-calling. Start with <em>rooftops worth the visit.</em></h1>
           <p className="lede">We have checked {num(t.leads)} factories across {num(sellable.length)} Tamil Nadu pincodes against the company register, Google Maps and satellite roof data. Your sales team calls open businesses with big roofs, sized and ready to quote.</p>
           <div className="hero-cta">
@@ -34,11 +33,10 @@ export default async function Home() {
             <a className="btn ghost-dark big" href="#how">How it works</a>
           </div>
         </div>
-        <a id="pricing" className="plans anchor" href="#territories" aria-label={`${OFFER_LABEL} pricing. Choose a pincode on the map`}>
-          <span className="plans-h"><span className="offer">{OFFER_LABEL}</span> One pincode, every verified lead</span>
-          {plans.map(([tier, n]) => (
-            <span key={tier} className="plan"><span className="plan-t">{tier}</span><b className="num">{inr(n)}<small>/month</small></b></span>))}
-          <span className="plans-f">Roof data, capacity estimates and the CRM included. Priced per pincode, per month.</span>
+        <a id="pricing" className="plans anchor" href="#territories" aria-label="What a pincode includes. Choose a pincode on the map">
+          <span className="plans-h">One pincode, every verified lead</span>
+          {included.map((item) => <span key={item} className="plan"><span className="plan-t">{item}</span></span>)}
+          <span className="plans-f">Priced per pincode, per month. We will call you with pricing.</span>
           <span className="btn plans-btn">Claim my pincode <BrandIcon name="arrow" size={16} /></span>
         </a>
       </div>
@@ -84,7 +82,7 @@ export default async function Home() {
 
       <section className="cta-band"><div className="wrap cta-in">
         <div><h2>Turn your home pincodes into a <em>sales pipeline</em></h2>
-          <p>{OFFER_LABEL} from {inr(OFFER_MONTHLY.Silver)}/month. Reserve in two minutes and we will call you to set it up.</p></div>
+          <p>Reserve in two minutes and we will call you with pricing and set it up.</p></div>
         <div className="hero-cta">
           <a className="btn primary big" href="#territories">Claim my pincode</a>
           {hasRealNumber(SALES_WHATSAPP) && <a className="btn ghost-dark big" href={waHref(SALES_WHATSAPP)} target="_blank" rel="noopener noreferrer"><BrandIcon name="message" size={18} />Chat on WhatsApp</a>}

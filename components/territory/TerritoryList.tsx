@@ -1,6 +1,5 @@
 'use client';
-import { inr, num } from '@/lib/format';
-import { offerPrice } from '@/lib/offer';
+import { num } from '@/lib/format';
 import type { PinRow } from '../Explorer';
 import TerritoryRow from './TerritoryRow';
 
@@ -11,11 +10,10 @@ export default function TerritoryList({ list, total, tier, filtered, selectedId,
     <div className="tlist">
       <p className="tlist-h" aria-live="polite">
         <span>{filtered ? `${num(list.length)} of ${num(total)} territories` : `${num(total)} territories`}</span>
-        {tier && <span className="tlist-price"><span className={`tier t-${tier}`}>{tier}</span> {inr(offerPrice(tier))}/mo per pincode</span>}
       </p>
       {list.length ? (
         <ul className="trows">
-          {list.map((r) => <TerritoryRow key={r.pincode} r={r} showPrice={!tier} selected={selectedId === r.pincode} onHover={onHover} onSelect={onSelect} />)}
+          {list.map((r) => <TerritoryRow key={r.pincode} r={r} selected={selectedId === r.pincode} onHover={onHover} onSelect={onSelect} />)}
         </ul>
       ) : (
         <div className="tempty">

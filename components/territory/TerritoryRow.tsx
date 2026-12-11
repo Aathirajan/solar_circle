@@ -1,7 +1,6 @@
 'use client';
 import Link from 'next/link';
-import { inr, num } from '@/lib/format';
-import { offerPrice } from '@/lib/offer';
+import { num } from '@/lib/format';
 import { areaTitle, areaTooltip, mwpText } from '@/lib/territory';
 import type { PinRow } from '../Explorer';
 
@@ -10,10 +9,10 @@ const Chevron = () => (
 );
 
 /** One territory. The main area selects it (pans the map); the chevron opens the pincode; Reserve goes straight to the form.
- * TODO(owner): the expo plan is a shared seat (see ReserveForm: seat="shared"; a pincode is full at 3 shared seats),
+ * TODO(owner): a pincode is a shared seat (see ReserveForm: seat="shared"; a pincode is full at 3 shared seats),
  * so no "One EPC per pincode" badge or Taken/Available status is shown. Add them here if an exclusive plan is sold. */
-export default function TerritoryRow({ r, showPrice, selected, onHover, onSelect }:
-  { r: PinRow; showPrice: boolean; selected: boolean; onHover: (id: string | null) => void; onSelect: (id: string) => void }) {
+export default function TerritoryRow({ r, selected, onHover, onSelect }:
+  { r: PinRow; selected: boolean; onHover: (id: string | null) => void; onSelect: (id: string) => void }) {
   const title = areaTitle(r.post_offices, r.corporation);
   return (
     <li id={`t-${r.pincode}`} className={`trow${selected ? ' on' : ''}`} onMouseEnter={() => onHover(r.pincode)} onMouseLeave={() => onHover(null)}>
@@ -26,7 +25,6 @@ export default function TerritoryRow({ r, showPrice, selected, onHover, onSelect
           {r.owned && <span className="tier t-own">Yours</span>}
         </span>
         <span className="trow-n">
-          {showPrice && <span className="trow-p">{inr(offerPrice(r.tier))}<span className="per">/mo</span></span>}
           <span className="num">{num(r.va + r.vb)} leads · {mwpText(r.planning_kwp)}</span>
         </span>
       </button>

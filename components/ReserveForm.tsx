@@ -2,7 +2,7 @@
 import { useActionState } from 'react';
 import { reserve, type ReserveState } from '@/app/p/[pincode]/actions';
 
-export default function ReserveForm({ pincode, price }: { pincode: string; price: string }) {
+export default function ReserveForm({ pincode }: { pincode: string }) {
   const [state, action, pending] = useActionState<ReserveState, FormData>(reserve, {});
   if (state.ok) return <p className="msg">Request received for {pincode}. We will call you to confirm your start date.</p>;
   return (
@@ -10,7 +10,6 @@ export default function ReserveForm({ pincode, price }: { pincode: string; price
       <input type="hidden" name="pincode" value={pincode} />
       {/* One plan only. The request is stored as the existing non-exclusive seat value; the reserve action is unchanged. */}
       <input type="hidden" name="seat" value="shared" />
-      <p className="offer-note" style={{ margin: 0 }}><span className="offer">Expo offer</span> {price}</p>
       <label htmlFor="company">Company</label><input id="company" name="company" required autoComplete="organization" />
       <label htmlFor="contact">Your name</label><input id="contact" name="contact" required autoComplete="name" />
       <label htmlFor="phone">Phone</label><input id="phone" name="phone" required inputMode="tel" autoComplete="tel" />

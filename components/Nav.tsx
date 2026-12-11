@@ -35,7 +35,6 @@ export default function Nav({ signedIn, label, isAdmin }: { signedIn: boolean; l
           <Link href="/" {...cur('/')}>Territories</Link>
           {signedIn && <Link href="/crm" {...cur('/crm')}>CRM</Link>}
           {signedIn && <Link href="/account" {...cur('/account')}>Account</Link>}
-          {isAdmin && <Link href="/booth" {...cur('/booth')}>Booth</Link>}
           {isAdmin && <Link href="/admin" {...cur('/admin')}>Admin</Link>}
         </div>
         <div className="navright">

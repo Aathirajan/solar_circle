@@ -1,6 +1,6 @@
 /**
  * EPC trial-reservation rules. Dependency-free (same pattern as
- * lib/trial-pure.ts / lib/booth-pure.ts) so the exact row written to
+ * lib/trial-pure.ts / lib/epc-pure.ts) so the exact row written to
  * reservation_requests and every validation decision is unit-testable.
  *
  * Model (existing, unchanged): reservation_requests is ONE row per request
@@ -8,7 +8,7 @@
  * trial_share_id, which ties that single row to the share whose lead_ids
  * (in their stored order) are what was requested. One insert = atomic.
  */
-import { validateEpc, type EpcErrors } from './booth-pure';
+import { validateEpc, type EpcErrors } from './epc-pure';
 
 /** Explicit source for requests coming from an expo trial link. */
 export const TRIAL_RESERVATION_SOURCE = 'expo_trial';
@@ -26,7 +26,7 @@ export type JoinFields = { company: string; contactName: string; phone: string; 
 export type JoinErrors = EpcErrors & { message?: string };
 export type JoinInput = { company: string; contactName: string; phone: string; message: string | null };
 
-/** Field validation: the booth's EPC rules (phone normalised, names required) plus an optional note. */
+/** Field validation: the shared EPC rules (phone normalised, names required) plus an optional note. */
 export function validateJoin(f: Partial<JoinFields>): { ok: true; value: JoinInput } | { ok: false; errors: JoinErrors } {
   const epc = validateEpc({ phone: String(f.phone ?? ''), company: String(f.company ?? ''), contactName: String(f.contactName ?? '') });
   const message = String(f.message ?? '').trim();

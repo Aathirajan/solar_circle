@@ -27,8 +27,7 @@ export default async function Admin() {
   const potential = (stats.data || []).reduce((a, s) => a + (s.price_exclusive || 0), 0);
   return (
     <main className="wrap band">
-      <header className="pagehead"><div><p className="eyebrow">Platform admin</p><h1>Admin</h1><p className="lede">Reservations, companies, seats, the data pipeline and Google usage.</p></div>
-        <div className="actions"><Link className="btn" href="/booth">Booth</Link><Link className="btn" href="/booth/followups">Follow-ups</Link></div></header>
+      <header className="pagehead"><div><p className="eyebrow">Platform admin</p><h1>Admin</h1><p className="lede">Reservations, companies, seats, the data pipeline and Google usage.</p></div></header>
       <div className="metrics">
         <div><b>{inr(mrr)}</b><span>monthly subscriptions</span></div>
         <div><b>{num(subs.data?.length)}</b><span>active seats</span></div>
