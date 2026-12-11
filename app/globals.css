@@ -504,4 +504,7 @@ a.plans:hover .plans-btn{background:var(--sunsoft)}
 }
 
 .contact{margin:8px 0 24px}
-.contact .kv dd b{font-size:1.1em}
+
+.lead-page .badges{margin-top:12px}
+.lead-metrics{margin-top:var(--s2)}
+.contact .phone{font:700 20px/1.2 var(--font-display);white-space:nowrap}

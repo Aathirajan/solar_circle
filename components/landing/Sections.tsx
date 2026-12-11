@@ -40,7 +40,7 @@ const FAQ: { q: string; a: React.ReactNode; todo?: boolean }[] = [
   // TODO(owner): confirm, and say whether an exclusive seat can be bought.
   { q: 'Is my pincode exclusive?', a: 'A pincode is a shared seat: at most three EPCs can hold the same pincode on it.' },
   // Source: supabase/sql/03_pipeline.sql re-queues pincodes whose Google checks are older than 30 days.
-  { q: 'How fresh is the data?', a: 'Business checks against Google Maps are queued for a re-check once they are 30 days old. Every lead shows the date of its roof imagery, which varies by area.' },
+  { q: 'How fresh is the data?', a: 'Business checks against Google Maps are queued for a re-check once they are 30 days old.' },
   // TODO(owner): replacement or credit policy for closed or wrong leads.
   { q: 'What if a lead is closed or wrong?', a: '', todo: true },
   // TODO(owner): minimum term and how to cancel.

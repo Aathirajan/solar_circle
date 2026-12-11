@@ -11,6 +11,15 @@ export type MapPoint = { id: string; lat: number; lng: number; color: string; ra
 /** Basemap follows the page's colour scheme so the map never reads as a bright hole in a dark page (or the reverse).
  * NEXT_PUBLIC_MAP_STYLE still overrides both. Only ever evaluated in the browser (this module loads with ssr: false). */
 const styleFor = (dark: boolean) => process.env.NEXT_PUBLIC_MAP_STYLE || `https://tiles.openfreemap.org/styles/${dark ? 'dark' : 'positron'}`;
+/** Satellite basemap: raster tiles from NEXT_PUBLIC_SATELLITE_TILES ({z}/{x}/{y} template), default Esri World Imagery.
+ * Attribution is required by the provider and is always shown expanded. */
+const SAT_TILES = process.env.NEXT_PUBLIC_SATELLITE_TILES || 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
+const SAT_ATTRIBUTION = process.env.NEXT_PUBLIC_SATELLITE_ATTRIBUTION || 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+const satelliteStyle = (): maplibregl.StyleSpecification => ({
+  version: 8,
+  sources: { sat: { type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 19, attribution: SAT_ATTRIBUTION } },
+  layers: [{ id: 'sat', type: 'raster', source: 'sat' }],
+});
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));
 const reducedMotion = () => typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
@@ -23,9 +32,9 @@ function boundsOf(points: MapPoint[], outlines: MapOutline[]): maplibregl.LngLat
 }
 
 export default function MapView({ points, height = 520, navigate = false, maxZoom = 15, outlines = [], fitOnChange = false,
-  highlightId = null, focusId = null, onPointClick, label = 'Map' }:
+  highlightId = null, focusId = null, onPointClick, label = 'Map', satellite = false }:
   { points: MapPoint[]; height?: number | string; navigate?: boolean; maxZoom?: number; outlines?: MapOutline[]; fitOnChange?: boolean;
-    highlightId?: string | null; focusId?: string | null; onPointClick?: (id: string) => void; label?: string }) {
+    highlightId?: string | null; focusId?: string | null; onPointClick?: (id: string) => void; label?: string; satellite?: boolean }) {
   const box = useRef<HTMLDivElement>(null);
   const map = useRef<MLMap | null>(null);
   const ready = useRef(false);
@@ -46,7 +55,7 @@ export default function MapView({ points, height = 520, navigate = false, maxZoo
     const dark = window.matchMedia('(prefers-color-scheme: dark)').matches;
     const ink = dark ? '#EAF3EE' : '#0A3B2A', edge = dark ? 'rgba(255,255,255,0.85)' : 'rgba(10,59,42,0.7)';
     const b = boundsOf(points, outlines);
-    const m = new maplibregl.Map({ container: box.current, style: styleFor(dark), attributionControl: { compact: true },
+    const m = new maplibregl.Map({ container: box.current, style: satellite ? satelliteStyle() : styleFor(dark), attributionControl: { compact: !satellite },
       ...(b ? { bounds: b as LngLatBoundsLike, fitBoundsOptions: { padding: 48, maxZoom } } : { center: [78.6, 10.9] as [number, number], zoom: 6 }) });
     map.current = m;
     m.addControl(new maplibregl.NavigationControl({ showCompass: false }), 'top-right');
@@ -57,8 +66,8 @@ export default function MapView({ points, height = 520, navigate = false, maxZoo
     m.on('load', () => {
       if (outlines.length) {
         m.addSource('fp', { type: 'geojson', data: { type: 'FeatureCollection', features: outlines.map((o) => ({ type: 'Feature' as const, id: o.id, geometry: o.geometry, properties: {} })) } });
-        m.addLayer({ id: 'fp-fill', type: 'fill', source: 'fp', paint: { 'fill-color': '#B8E62E', 'fill-opacity': 0.18 } });
-        m.addLayer({ id: 'fp-line', type: 'line', source: 'fp', paint: { 'line-color': dark ? '#B8E62E' : '#5E7F0C', 'line-width': 2 } });
+        m.addLayer({ id: 'fp-fill', type: 'fill', source: 'fp', paint: { 'fill-color': '#B8E62E', 'fill-opacity': satellite ? 0.12 : 0.18 } });
+        m.addLayer({ id: 'fp-line', type: 'line', source: 'fp', paint: { 'line-color': satellite || dark ? '#B8E62E' : '#5E7F0C', 'line-width': satellite ? 3 : 2 } });
       }
       m.addSource('pts', { type: 'geojson', data: fc(), promoteId: 'id' });
       const on: maplibregl.ExpressionSpecification = ['boolean', ['feature-state', 'hl'], false];

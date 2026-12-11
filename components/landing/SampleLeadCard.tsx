@@ -9,7 +9,7 @@ export default function SampleLeadCard({ l }: { l: SampleLead }) {
   const checks = [
     l.mcaActive && 'Udyam and MCA registers: verified, active',
     l.googleOpen && 'Open on Google Maps',
-    l.noPanels && `No panels visible on imagery${l.imagery ? ` (${l.imagery})` : ''}`,
+    l.noPanels && 'No panels visible on satellite imagery',
   ].filter(Boolean) as string[];
   return (
     <article className="leadsample" aria-label="Sample lead">

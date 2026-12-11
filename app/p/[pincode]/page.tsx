@@ -76,7 +76,7 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
         <span>{lastJob ? `Last pipeline run #${lastJob.id}: ${lastJob.status}${lastJob.status === 'done' ? ` on ${new Date(lastJob.finished_at || lastJob.updated_at).toLocaleDateString('en-IN')}` : ` · ${STAGE_LABEL[lastJob.stage] || lastJob.stage}`}` : 'Not refreshed through the pipeline yet.'}</span>
       </form>}
       <PinMap points={[...roofPoints, ...leadPoints]} />
-      <p className="note" style={{ marginTop: 8 }}>Grey: every roof over 10,000 sq ft in this pincode (Open Buildings, public data).{full && ' Coloured: your verified leads (yellow prime roof, green good roof, red already solar, blue not yet checked by eye).'} {p.img_oldest && `Roof imagery here dates from ${p.img_oldest} to ${p.img_newest}.`}</p>
+      <p className="note" style={{ marginTop: 8 }}>Grey: every roof over 10,000 sq ft in this pincode (Open Buildings, public data).{full && ' Coloured: your verified leads (yellow prime roof, green good roof, red already solar, blue not yet checked by eye).'}</p>
       {full ? (<>
       <div className="sec-h"><h2>All {leads.length} verified leads</h2>
         <p className="provkey"><span><span className="tag meas">Meas</span>roof footprint, detected</span><span><span className="tag est">Est</span>kWp and kWh/yr are planning estimates</span></p></div>
