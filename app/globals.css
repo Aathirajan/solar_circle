@@ -508,3 +508,7 @@ a.plans:hover .plans-btn{background:var(--sunsoft)}
 .lead-page .badges{margin-top:12px}
 .lead-metrics{margin-top:var(--s2)}
 .contact .phone{font:700 20px/1.2 var(--font-display);white-space:nowrap}
+.contact-sub{font:600 15px/1.3 var(--font-display);margin:20px 0 8px}
+.people{list-style:none;margin:0;padding:0;display:grid;gap:12px}
+.people li{border-top:1px solid var(--line);padding-top:10px}
+.people-links{display:flex;flex-wrap:wrap;gap:4px 14px;margin-top:4px;overflow-wrap:anywhere}

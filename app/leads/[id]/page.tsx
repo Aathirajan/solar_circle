@@ -1,6 +1,6 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { lead as getLead, verifications, roofFootprint } from '@/lib/data';
+import { lead as getLead, verifications, roofFootprint, apolloContacts } from '@/lib/data';
 import { SQFT_PER_M2 } from '@/lib/footprint-geo';
 import { getViewer, canSeePincode } from '@/lib/viewer';
 import { num, inr, GRADE_COLOR } from '@/lib/format';
@@ -38,10 +38,11 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
       actions={v.userId
         ? [{ href: `/p/${l.pincode}#reserve`, label: 'Reserve the territory', primary: true }]
         : [{ href: '/login', label: 'Sign in', primary: true }, { href: `/p/${l.pincode}#reserve`, label: `Reserve ${l.pincode}` }]} />);
-  const [checks, fp, contact] = await Promise.all([
+  const [checks, fp, contact, apollo] = await Promise.all([
     verifications(l.lead_id),
     l.roof_id != null ? roofFootprint(l.roof_id) : Promise.resolve(null),
     placeContact(l.place_id),
+    apolloContacts(l.lead_id),
   ]);
   const title = l.enterprise_name || 'Name not on Udyam';
   const coLinks = companyLinks({ enterprise_name: l.enterprise_name, mca_cin: l.mca_cin, pincode: l.pincode, address: l.address });
@@ -100,6 +101,33 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
           {contact?.live && !c?.phone && <p className="note">This Google listing has no phone number.</p>}
           {c && l.google_match && !l.google_match.startsWith('found') && <p className="note">The Google listing is a possible match only; confirm the name before calling.</p>}
           {contact?.live && <p className="note">Phone and website from Google Maps, fetched live. Not stored by SolarCircle.</p>}
+          {apollo.company && (<>
+            <h3 className="contact-sub">Company on Apollo</h3>
+            <dl className="kv">
+              {apollo.company.phone && !c?.phone && <><dt>Phone</dt><dd><a className="phone" href={phoneHref(apollo.company.phone)}>{apollo.company.phone}</a></dd></>}
+              {apollo.company.phone && c?.phone && <><dt>Other phone</dt><dd><a href={phoneHref(apollo.company.phone)}>{apollo.company.phone}</a></dd></>}
+              {apollo.company.website && !c?.website && <><dt>Website</dt><dd><a href={apollo.company.website} target="_blank" rel="noopener noreferrer">{apollo.company.domain || apollo.company.website}</a></dd></>}
+              {apollo.company.linkedin_url && <><dt>LinkedIn</dt><dd><a href={apollo.company.linkedin_url} target="_blank" rel="noopener noreferrer">Company page</a></dd></>}
+              {apollo.company.employees != null && <><dt>Employees</dt><dd>about {num(apollo.company.employees)}</dd></>}
+            </dl>
+            {apollo.company.match === 'possible' && <p className="note">Apollo's company is a possible match only; confirm the name before calling.</p>}
+          </>)}
+          {apollo.people.length > 0 && (<>
+            <h3 className="contact-sub">People to contact</h3>
+            <ul className="people">
+              {apollo.people.map((p) => (
+                <li key={p.id}>
+                  <b>{p.name || 'Name not shared'}</b>{p.title && <span> · {p.title}</span>}
+                  <div className="people-links">
+                    {p.email && <a href={`mailto:${p.email}`}>{p.email}</a>}
+                    {p.email && p.email_status && p.email_status !== 'verified' && <span className="note"> ({words(p.email_status)})</span>}
+                    {p.phone && <a href={phoneHref(p.phone)}>{p.phone}</a>}
+                    {p.linkedin_url && <a href={p.linkedin_url} target="_blank" rel="noopener noreferrer">LinkedIn</a>}
+                  </div>
+                </li>))}
+            </ul>
+          </>)}
+          {(apollo.company || apollo.people.length > 0) && <p className="note">Company and people from Apollo.io, checked {new Date((apollo.people[0]?.checked_on || apollo.company?.checked_on) + 'T00:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' })}. Work contacts only; confirm before calling.</p>}
         </section>
         <aside className={next.tone === 'warn' ? 'callout' : 'panel'} aria-label="Suggested next step">
           <p className="eyebrow" style={{ color: next.tone === 'warn' ? 'var(--warn)' : undefined }}>Next step</p>
