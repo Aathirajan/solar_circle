@@ -6,6 +6,8 @@ import { getViewer, canSeePincode } from '@/lib/viewer';
 import { num, inr, GRADE_COLOR, isOldImagery } from '@/lib/format';
 import type { Metadata } from 'next';
 import { companyLinks, roofLinks } from '@/lib/verify-links';
+import { placeContact } from '@/lib/place-contact';
+import { phoneHref } from '@/lib/place-contact-pure';
 
 export const metadata: Metadata = { title: 'Lead detail · SolarCircle', robots: { index: false, follow: false } };
 import Satellite from '@/components/Satellite';
@@ -34,10 +36,11 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
       actions={v.userId
         ? [{ href: `/p/${l.pincode}#reserve`, label: 'Reserve the territory', primary: true }]
         : [{ href: '/login', label: 'Sign in', primary: true }, { href: `/p/${l.pincode}#reserve`, label: `Reserve ${l.pincode}` }]} />);
-  const [img, checks, fp] = await Promise.all([
+  const [img, checks, fp, contact] = await Promise.all([
     l.roof_id != null ? imagery(l.roof_id) : Promise.resolve([]),
     subscriber ? verifications(l.lead_id) : Promise.resolve([]),
     l.roof_id != null ? roofFootprint(l.roof_id) : Promise.resolve(null),
+    placeContact(l.place_id),
   ]);
   const title = l.enterprise_name || 'Name not on Udyam';
   const coLinks = companyLinks({ enterprise_name: l.enterprise_name, mca_cin: l.mca_cin, pincode: l.pincode, address: l.address });
@@ -63,6 +66,20 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         </div>
         <div className="actions"><SaveOpportunityButton orgId={v.orgId} facilityLeadId={l.lead_id} assignedTo={v.userId} /></div>
       </div>
+
+      <section className="panel contact" aria-label="Company contact">
+        <h2>Contact</h2>
+        <dl className="kv">
+          {contact?.contact.phone && <><dt>Phone</dt><dd><a href={phoneHref(contact.contact.phoneIntl || contact.contact.phone)}><b>{contact.contact.phone}</b></a></dd></>}
+          {contact?.contact.website && <><dt>Website</dt><dd><a href={contact.contact.website} target="_blank" rel="noopener noreferrer">{contact.contact.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a></dd></>}
+          <dt>Address</dt><dd>{l.address || '–'}</dd>
+          {contact ? <><dt>Google Maps</dt><dd><a href={contact.contact.mapsUrl} target="_blank" rel="noopener noreferrer">Open the business listing</a>{!contact.live && ' (shows its phone number and opening hours)'}</dd></>
+            : <><dt>Phone</dt><dd>Not found on Google Maps. Use the company look-ups under Company below.</dd></>}
+        </dl>
+        {contact?.live && !contact.contact.phone && <p className="note">This Google listing has no phone number.</p>}
+        {contact && l.google_match && !l.google_match.startsWith('found') && <p className="note">The Google listing is a possible match only; confirm the name before calling.</p>}
+        {contact?.live && <p className="note">Phone and website from Google Maps, fetched live. Not stored by SolarCircle.</p>}
+      </section>
 
       <div className="split">
         <div>

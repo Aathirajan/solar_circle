@@ -503,3 +503,5 @@ a.plans:hover .plans-btn{background:var(--sunsoft)}
   .trow-go{min-width:44px}
 }
 
+.contact{margin:8px 0 24px}
+.contact .kv dd b{font-size:1.1em}
