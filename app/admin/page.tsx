@@ -5,6 +5,7 @@ import { db } from '@/lib/supabase/admin';
 import { inr, num } from '@/lib/format';
 import { createOrg, addMember, grantSeat, endSeat, setRequestStatus } from './actions';
 import PipelinePanel from '@/components/PipelinePanel';
+import ActionForm from '@/components/ActionForm';
 import ConfirmButton from '@/components/ConfirmButton';
 
 export const dynamic = 'force-dynamic';
@@ -44,14 +45,14 @@ export default async function Admin() {
 
       <div className="two" style={{ marginTop: 28 }}>
         <section className="panel"><h2>Companies</h2>
-          <form action={createOrg} className="stack"><label htmlFor="oname">New company</label><input id="oname" name="name" required /><input name="phone" placeholder="Phone" /><input name="gstin" placeholder="GSTIN" /><button className="btn">Add company</button></form>
-          <form action={addMember} className="stack" style={{ marginTop: 16 }}><label htmlFor="memail">Link a person</label><input id="memail" name="email" type="email" placeholder="Their work email" required />
-            <select name="org" required>{(orgs.data || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select><button className="btn">Link and invite</button></form>
+          <ActionForm clearOnOk action={createOrg} className="stack"><label htmlFor="oname">New company</label><input id="oname" name="name" required /><input name="phone" placeholder="Phone" /><input name="gstin" placeholder="GSTIN" /><button className="btn">Add company</button></ActionForm>
+          <ActionForm clearOnOk action={addMember} className="stack" style={{ marginTop: 16 }}><label htmlFor="memail">Link a person</label><input id="memail" name="email" type="email" placeholder="Their work email" required />
+            <select name="org" required>{(orgs.data || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select><button className="btn">Link and invite</button></ActionForm>
           <p className="note">{(members.data || []).filter((m) => m.org_id).map((m) => `${m.email} (${m.role}) → ${orgName.get(m.org_id)}`).join(' · ') || 'Nobody linked yet.'}</p>
         </section>
         <section className="panel"><h2>Grant a seat</h2>
-          <form action={grantSeat} className="stack"><select name="org" required>{(orgs.data || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
-            <input name="pincode" placeholder="Pincode" pattern="\d{6}" required /><select name="seat"><option value="exclusive">Exclusive</option><option value="shared">Shared (max 3)</option></select><button className="btn primary">Grant</button></form>
+          <ActionForm clearOnOk action={grantSeat} className="stack"><select name="org" required>{(orgs.data || []).map((o) => <option key={o.id} value={o.id}>{o.name}</option>)}</select>
+            <input name="pincode" placeholder="Pincode" pattern="\d{6}" required /><select name="seat"><option value="exclusive">Exclusive</option><option value="shared">Shared (max 3)</option></select><button className="btn primary">Grant</button></ActionForm>
           <p className="note">Price is taken from the pincode. An exclusive seat blocks shared ones and vice versa; at most three shared seats per pincode.</p>
         </section>
       </div>

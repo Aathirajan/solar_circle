@@ -101,7 +101,7 @@ END $$;
 DO $$
 BEGIN
   IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')) THEN
-    IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+    IF EXISTS (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')
                EXCEPT
                SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'archived_at') THEN
       RAISE EXCEPTION 'a legacy CRM table exists without M9 shape (archived_at): reconcile before applying 09';
@@ -130,7 +130,7 @@ CREATE TABLE IF NOT EXISTS public.contacts (
   updated_at  timestamptz NOT NULL DEFAULT now(),
   archived_at timestamptz,
   phone_norm  text GENERATED ALWAYS AS (
-    NULLIF(regexp_replace(
+    NULLIF(
       CASE
         WHEN regexp_replace(coalesce(phone, ''), '\D', '', 'g') ~ '^91[0-9]{10}$'
           THEN substring(regexp_replace(coalesce(phone, ''), '\D', '', 'g') from 3)

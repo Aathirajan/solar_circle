@@ -1,6 +1,8 @@
 // SolarCircle pipeline worker. Called every minute by pg_cron while jobs are queued, and by the app's admin page.
 // Runs one pincode job stage by stage, inside the 150 s Edge Function limit; picks up where it left off on the next call.
 import { createClient } from 'npm:@supabase/supabase-js@2';
+import { APOLLO_BASE, bulkMatchBody, choosePeople, companySearchBody, parseBulkMatch, parseOrgs, parsePeopleSearch, peopleSearchBody, pickOrg } from './apollo.ts';
+import { km, sim } from './match.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
 const SB_KEY = (() => {
@@ -9,9 +11,10 @@ const SB_KEY = (() => {
 })() as string;
 const GOOGLE_KEY = Deno.env.get('GOOGLE_MAPS_API_KEY') || '';
 const DATAGOV_KEY = Deno.env.get('DATA_GOV_API_KEY') || '';
+const APOLLO_KEY = Deno.env.get('APOLLO_API_KEY') || '';
 const db = createClient(SB_URL, SB_KEY, { auth: { persistSession: false } });
 
-const STAGES = ['udyam', 'grade', 'registry', 'estate', 'prelim', 'places', 'roofs', 'solar', 'finalize', 'stats', 'done'] as const;
+const STAGES = ['udyam', 'grade', 'registry', 'estate', 'prelim', 'places', 'roofs', 'solar', 'finalize', 'apollo', 'stats', 'done'] as const;
 type Stage = typeof STAGES[number];
 type Job = { id: number; pincode: string; stage: Stage; progress: Record<string, unknown>; log: string };
 const BUDGET_MS = 115_000;
@@ -24,46 +27,6 @@ async function rpc<T = unknown>(fn: string, args: Record<string, unknown> = {}):
   if (error) throw new Error(`${fn}: ${error.message}`);
   return data as T;
 }
-
-// ---------- name matching, ported from v4_score.py ----------
-const SUF = /\b(M S|PRIVATE|PVT|LIMITED|LTD|LLP|OPC|P|THE|AND|INDIA|CO|COMPANY|INDIAN|UNIT|I|II|III)\b/g;
-const GENW = new Set(('INDUSTRIES INDUSTRY ENTERPRISES ENTERPRISE TEXTILES TEXTILE MILLS MILL ENGINEERING WORKS RUBBER PLASTICS PLASTIC STEELS STEEL FOODS FOOD ' +
-  'PRODUCTS PRODUCT EXPORTS EXPORT IMPORTS TRADERS TRADING PRINTERS PRINTS PACKAGING PACKS FABRICS FASHIONS FASHION GARMENTS KNIT KNITS HOSIERY CHEMICALS ' +
-  'CHEMICAL MOTORS AUTO AGRO SPINNING SOLUTIONS TECHNOLOGIES TECHNOLOGY SYSTEMS GROUP GLOBAL INTERNATIONAL TECH POLYMERS METALS METAL FORGINGS CASTINGS ' +
-  'TOOLS ELECTRICALS ELECTRONICS PHARMA SRI SREE SHRI NEW').split(' '));
-const cl = (n: string) => (n || '').toUpperCase().replace(/^M\s*\/\s*S\.?/, '').split(' - ')[0].replace(/[^A-Z0-9 ]/g, ' ').replace(SUF, ' ');
-function seqRatio(a: string, b: string): number { // Python difflib.SequenceMatcher(None, a, b).ratio()
-  if (!a.length && !b.length) return 1;
-  const blocks = (alo: number, ahi: number, blo: number, bhi: number): number => {
-    let besti = alo, bestj = blo, bestk = 0; let j2len = new Map<number, number>();
-    for (let i = alo; i < ahi; i++) {
-      const next = new Map<number, number>();
-      for (let j = blo; j < bhi; j++) if (a[i] === b[j]) {
-        const k = (j2len.get(j - 1) || 0) + 1; next.set(j, k);
-        if (k > bestk) { besti = i - k + 1; bestj = j - k + 1; bestk = k; }
-      }
-      j2len = next;
-    }
-    if (!bestk) return 0;
-    return bestk + blocks(alo, besti, blo, bestj) + blocks(besti + bestk, ahi, bestj + bestk, bhi);
-  };
-  return (2 * blocks(0, a.length, 0, b.length)) / (a.length + b.length);
-}
-function brandOk(a: string, b: string) {
-  const ta = cl(a).split(/\s+/).filter((t) => t.length > 1 && !GENW.has(t)), tb = cl(b).split(/\s+/).filter((t) => t.length > 1 && !GENW.has(t));
-  if (!ta.length || !tb.length) return cl(a).replace(/\s/g, '') === cl(b).replace(/\s/g, '');
-  const ja = ta.join(''), jb = tb.join('');
-  return seqRatio(ja, jb) >= 0.8 || ja.includes(jb) || jb.includes(ja);
-}
-function sim(a: string, b: string) {
-  if (!brandOk(a, b)) return 0.3;
-  const ca = cl(a), cb = cl(b);
-  const sa = new Set(ca.split(/\s+/).filter(Boolean)), sb = new Set(cb.split(/\s+/).filter(Boolean));
-  const inter = [...sa].filter((x) => sb.has(x)).length, uni = new Set([...sa, ...sb]).size || 1;
-  return Math.max(inter / uni, seqRatio(ca.replace(/\s/g, ''), cb.replace(/\s/g, '')));
-}
-const km = (la1: number, lo1: number, la2: number, lo2: number) =>
-  6371 * Math.hypot((la2 - la1) * Math.PI / 180, (lo2 - lo1) * Math.PI / 180 * Math.cos(la1 * Math.PI / 180));
 
 // ---------- stages that call outside services ----------
 async function udyamStage(job: Job, deadline: number): Promise<boolean> {
@@ -195,6 +158,66 @@ async function solarStage(job: Job, deadline: number): Promise<boolean> {
   return false;
 }
 
+// ---------- Apollo.io: company, its senior people and their work contacts (VA/VB leads only) ----------
+type ApolloRes = { status: number; body: unknown };
+async function apollo(path: string, body: unknown): Promise<ApolloRes> {
+  try {
+    const r = await fetch(`${APOLLO_BASE}/${path}`, { method: 'POST', signal: AbortSignal.timeout(30_000),
+      headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-cache', 'x-api-key': APOLLO_KEY }, body: JSON.stringify(body) });
+    return { status: r.status, body: await r.json().catch(() => null) };
+  } catch { return { status: 0, body: null }; }
+}
+async function apolloStage(job: Job, deadline: number): Promise<boolean> {
+  if (!APOLLO_KEY) { job.log += `${new Date().toISOString()} apollo: APOLLO_API_KEY secret is not set, skipped\n`; return true; }
+  const pr = job.progress as { companies?: number; found?: number; people?: number };
+  while (Date.now() < deadline - 20_000) {
+    const todo = await rpc<{ lead_id: number; enterprise_name: string }[]>('sc_apollo_todo', { p_pin: job.pincode, p_limit: 5 });
+    if (!todo.length) return true;
+    if (!(await rpc<boolean>('sc_charge', { p_sku: 'apollo_company_search', p_n: todo.length }))) {
+      job.log += `${new Date().toISOString()} apollo: monthly company-search cap reached, ${todo.length}+ leads left for next month\n`; return true;
+    }
+    for (const l of todo) {
+      const res = await apollo('mixed_companies/search', companySearchBody(l.enterprise_name));
+      if (res.status === 429) { job.log += `${new Date().toISOString()} apollo: rate limit, continuing next minute\n`; job.progress = { ...pr }; return false; }
+      if (res.status === 401) throw new Error('Apollo refused the API key (HTTP 401)');
+      if (res.status === 403) { // e.g. API_INACCESSIBLE: the Apollo plan does not include search. Skip, never fail the pincode.
+        const code = String((res.body as { error_code?: string } | null)?.error_code || 'forbidden');
+        job.log += `${new Date().toISOString()} apollo: company search not allowed on this Apollo plan (${code}), stage skipped\n`; return true;
+      }
+      if (res.status !== 200) {
+        await db.from('apollo_companies').upsert({ lead_id: l.lead_id, match: 'check failed', checked_on: today(), refresh_by: plusDays(1) }, { onConflict: 'lead_id' });
+        continue;
+      }
+      const orgs = parseOrgs(res.body), pick = pickOrg(l.enterprise_name, orgs, sim), o = pick.org;
+      const { error } = await db.from('apollo_companies').upsert({ lead_id: l.lead_id, match: pick.match, similarity: pick.similarity,
+        apollo_org_id: o?.id ?? null, name: o?.name ?? null, website: o?.website ?? null, domain: o?.domain ?? null, linkedin_url: o?.linkedin_url ?? null,
+        phone: o?.phone ?? null, city: o?.city ?? null, state: o?.state ?? null, employees: o?.employees ?? null, industry: o?.industry ?? null,
+        founded_year: o?.founded_year ?? null, candidates: orgs.map((c) => ({ id: c.id, name: c.name, city: c.city, domain: c.domain })),
+        checked_on: today(), refresh_by: plusDays(90) }, { onConflict: 'lead_id' });
+      if (error) throw new Error('apollo_companies: ' + error.message);
+      pr.companies = (pr.companies || 0) + 1;
+      if (pick.match !== 'found' || !o) continue;
+      pr.found = (pr.found || 0) + 1;
+      const ppl = await apollo('mixed_people/api_search', peopleSearchBody(o.id)); // free
+      const chosen = ppl.status === 200 ? choosePeople(parsePeopleSearch(ppl.body)) : [];
+      if (!chosen.length) continue;
+      if (!(await rpc<boolean>('sc_charge', { p_sku: 'apollo_people_match', p_n: chosen.length }))) {
+        job.log += `${new Date().toISOString()} apollo: monthly people-match cap reached; companies still checked, people left for next month\n`; continue;
+      }
+      const m = await apollo('people/bulk_match', bulkMatchBody(chosen.map((p) => p.id)));
+      if (m.status !== 200) continue;
+      const people = parseBulkMatch(m.body);
+      if (!people.length) continue;
+      await db.from('apollo_contacts').delete().eq('lead_id', l.lead_id);
+      const ins = await db.from('apollo_contacts').insert(people.map((p) => ({ ...p, lead_id: l.lead_id, checked_on: today() })));
+      if (ins.error) throw new Error('apollo_contacts: ' + ins.error.message);
+      pr.people = (pr.people || 0) + people.length;
+    }
+    job.progress = { ...pr };
+  }
+  return false;
+}
+
 // ---------- job runner ----------
 async function save(job: Job, extra: Record<string, unknown> = {}) {
   const { error } = await db.from('pipeline_queue').update({ stage: job.stage, progress: job.progress, log: job.log.slice(-20000), updated_at: new Date().toISOString(),
@@ -214,6 +237,7 @@ async function runJob(job: Job, deadline: number) {
     else if (s === 'roofs') detail = await rpc('sc_stage_roofs', { p_pin: job.pincode });
     else if (s === 'solar') { finished = await solarStage(job, deadline); detail = job.progress; }
     else if (s === 'finalize') detail = await rpc('sc_stage_finalize', { p_pin: job.pincode });
+    else if (s === 'apollo') { finished = await apolloStage(job, deadline); detail = job.progress; }
     else if (s === 'stats') { await rpc('refresh_pincode_stats'); detail = 'pincode summary refreshed'; }
     if (finished) {
       job.log += `${new Date().toISOString()} ${s} (${Math.round((t0() - start) / 1000)}s): ${JSON.stringify(detail)}\n`;

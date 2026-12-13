@@ -16,7 +16,8 @@
  */
 
 import { useState } from 'react';
-import { convertLeadToProject } from '../../actions';
+import { useSettle } from '@/lib/use-settle';
+import { convertLeadForm } from '../../form-actions';
 import {
   buildProjectIdempotencyKey,
   isRepeatConfirmationError,
@@ -42,6 +43,7 @@ export default function ConvertToProjectButton({
   disabled = false,
 }: ConvertToProjectButtonProps) {
   const [step, setStep] = useState<ConvertUiStep>('idle');
+  const settle = useSettle();
   const [repeatChecked, setRepeatChecked] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
@@ -75,22 +77,20 @@ export default function ConvertToProjectButton({
     form.set('idempotency_key', buildProjectIdempotencyKey(leadId, intentUuid));
     form.set('confirm_repeat', hasActiveProject && repeatChecked ? 'true' : 'false');
     try {
-      const result = await convertLeadToProject(form);
-      if (!result.created) {
-        setNotice('Already converted: this request replayed the existing project (idempotent replay, no duplicate created).');
-      } else {
-        setNotice(null);
-      }
+      const result = await convertLeadForm(form);
+      if (!result?.ok) throw new Error(result?.message);
+      setNotice(result.message);
+      settle();
       setStep(nextConvertUiStep('converting', 'resolve'));
     } catch (e) {
-      const message = e instanceof Error ? e.message : String(e);
+      const message = e instanceof Error ? e.message : '';
       if (isRepeatConfirmationError(message)) {
         setError(
           'This lead already has an active project. To create an additional project, ' +
             'tick the repeat-project checkbox and confirm again.',
         );
       } else {
-        setError(message || 'Conversion failed. No project was created; you can retry safely.');
+        setError(message ? message.charAt(0).toUpperCase() + message.slice(1) : 'That did not work. It is safe to try again.');
       }
       // Back to confirming so the user can correct (checkbox) and retry with
       // the SAME idempotency key — a safe retry, never a duplicate.
@@ -100,16 +100,16 @@ export default function ConvertToProjectButton({
 
   if (step === 'done') {
     return (
-      <p role="status">
-        {notice ?? 'Converted: lead marked won and project created.'}
+      <p className="msg" role="status">
+        {notice ?? 'Won. The project has been created.'}
       </p>
     );
   }
 
   if (step === 'idle') {
     return (
-      <button type="button" onClick={handleRequest} disabled={disabled}>
-        Convert to project
+      <button type="button" className="btn" onClick={handleRequest} disabled={disabled}>
+        Mark as won
       </button>
     );
   }
@@ -117,10 +117,7 @@ export default function ConvertToProjectButton({
   return (
     <div>
       <p>
-        <strong>This cannot be undone.</strong> Converting marks this lead as{' '}
-        <code>won</code> (terminal — it can never leave <code>won</code>) and
-        creates a project. Corrections happen via repeat projects, not by
-        reverting. Owners and admins only.
+        <strong>This cannot be undone.</strong> The lead is marked as won and a project is created.
       </p>
       {hasActiveProject ? (
         <label>
@@ -134,14 +131,14 @@ export default function ConvertToProjectButton({
           project will be created.
         </label>
       ) : null}
-      {error ? <p role="alert">{error}</p> : null}
+      {error ? <p className="err" role="alert">{error}</p> : null}
       {notice ? <p role="status">{notice}</p> : null}
-      <button type="button" onClick={handleConfirm} disabled={busy || confirmBlocked}>
-        {busy ? 'Converting…' : 'Confirm conversion'}
+      <span className="toolbar"><button type="button" className="btn primary" onClick={handleConfirm} disabled={busy || confirmBlocked}>
+        {busy ? 'Saving…' : 'Yes, mark as won'}
       </button>
-      <button type="button" onClick={handleCancel} disabled={busy}>
+      <button type="button" className="btn" onClick={handleCancel} disabled={busy}>
         Cancel
-      </button>
+      </button></span>
     </div>
   );
 }

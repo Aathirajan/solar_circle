@@ -4,6 +4,7 @@
 -- Run ONLY against the disposable isolated project first. Never run against
 -- the shared preview until S1 verification passes there; never production.
 --
+-- Needs 11b_personal_workspaces.sql (crm_actor, crm_lead_snapshot).
 -- APPLY GATES: 00→11 applied and verified on the target; 09 bodies match
 -- 09b_crm_functions.v1.sql verbatim; production backup verified.
 --
@@ -36,7 +37,7 @@ BEGIN
   IF NOT EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'msme_leads') THEN
     RAISE EXCEPTION 'public.msme_leads is absent: apply the corpus schema first';
   END IF;
-  IF EXISTS (SELECT 1 FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')
+  IF EXISTS (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_name IN ('contacts','opportunities','crm_leads','crm_activities','projects')
     EXCEPT
     SELECT table_name FROM information_schema.columns WHERE table_schema = 'public' AND column_name = 'archived_at') THEN
     RAISE EXCEPTION 'a legacy CRM table exists without archived_at: reconcile before applying 12';
@@ -59,6 +60,14 @@ BEGIN
     ALTER ROLE crm_owner WITH NOLOGIN BYPASSRLS;
   END IF;
 END $$;
+
+-- Supabase's `postgres` is not a superuser: to hand objects over it must be able
+-- to act as crm_owner, and crm_owner needs CREATE on the schema while ownership
+-- moves (revoked again at the end of this file).
+DO $$ BEGIN
+  EXECUTE format('GRANT crm_owner TO %I WITH INHERIT TRUE, SET TRUE', current_user);
+END $$;
+GRANT USAGE, CREATE ON SCHEMA public TO crm_owner;
 
 ALTER TABLE public.contacts OWNER TO crm_owner;
 ALTER TABLE public.opportunities OWNER TO crm_owner;
@@ -84,11 +93,11 @@ GRANT SELECT ON public.crm_activities TO authenticated;
 GRANT SELECT ON public.projects TO authenticated;
 
 GRANT INSERT ON public.audit_log TO crm_owner;
--- Runtime reads every DEFINER RPC performs (members/app_leads are NOT
--- crm_owner tables, so ownership grants nothing here; RLS is bypassed via
--- the BYPASSRLS attribute above, privileges still enforced):
-GRANT SELECT ON public.members TO crm_owner;
-GRANT SELECT ON public.app_leads TO crm_owner;
+-- members and app_leads are read through the postgres-owned helpers from 11b.
+-- crm_owner gets no rights on those tables: SELECT alone cannot take the
+-- FOR UPDATE lock, and app_leads is security_invoker over the whole corpus.
+GRANT EXECUTE ON FUNCTION public.crm_actor(uuid, uuid, boolean) TO crm_owner;
+GRANT EXECUTE ON FUNCTION public.crm_lead_snapshot(bigint) TO crm_owner;
 GRANT USAGE, SELECT ON SEQUENCE public.audit_log_id_seq TO crm_owner;
 
 -- ============================================================================
@@ -118,22 +127,22 @@ BEGIN
     RAISE EXCEPTION 'org, actor and facility are required';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   IF v_role NOT IN ('owner','admin','buyer') THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   IF v_role = 'buyer' AND p_assigned_to IS DISTINCT FROM p_actor_user_id THEN
     RAISE EXCEPTION 'buyers may only save opportunities assigned to themselves';
   END IF;
   IF p_assigned_to IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM public.members m WHERE m.user_id = p_assigned_to AND m.org_id = p_org_id) THEN
+    SELECT 1 FROM public.crm_actor(p_org_id, p_assigned_to, false)) THEN
     RAISE EXCEPTION 'assignee is not a member of this organization';
   END IF;
-  SELECT to_jsonb(a) INTO v_snap FROM public.app_leads a WHERE a.lead_id = p_facility_lead_id;
-  IF NOT FOUND THEN RAISE EXCEPTION 'facility not found in verified leads'; END IF;
+  v_snap := public.crm_lead_snapshot(p_facility_lead_id);
+  IF v_snap IS NULL THEN RAISE EXCEPTION 'facility not found in verified leads'; END IF;
   -- Re-validate the actor under lock immediately before writing (closes the
   -- revoke window between the pre-check and the insert).
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin','buyer') THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   IF v_role = 'buyer' AND p_assigned_to IS DISTINCT FROM p_actor_user_id THEN
     RAISE EXCEPTION 'buyers may only save opportunities assigned to themselves';
@@ -167,7 +176,7 @@ BEGIN
     RAISE EXCEPTION 'org, actor, lead and stage are required';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   SELECT l.id, l.org_id, l.stage, l.owner_id, l.contact_id, l.expected_value_inr, l.expected_close_on, l.archived_at
     INTO v_lead FROM public.crm_leads l WHERE l.id = p_lead_id FOR UPDATE;
@@ -177,7 +186,7 @@ BEGIN
   -- (The lead row was already locked + checked above, so this SELECT ... INTO
   -- cannot overwrite v_lead or its NOT FOUND state.)
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin','buyer') THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   -- Terminal / reopen rules (contract §5): won never transitions out
   -- (corrections happen via repeat projects); lost reopens only to qualified.
@@ -225,7 +234,7 @@ BEGIN
     RAISE EXCEPTION 'org, actor, lead and owner are required';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   IF v_role NOT IN ('owner','admin') THEN RAISE EXCEPTION 'only owners or admins assign leads'; END IF;
   SELECT l.id, l.org_id, l.archived_at INTO v_lead FROM public.crm_leads l WHERE l.id = p_lead_id FOR UPDATE;
@@ -233,9 +242,9 @@ BEGIN
   IF v_lead.org_id IS DISTINCT FROM p_org_id THEN RAISE EXCEPTION 'record belongs to a different organization'; END IF;
   IF v_lead.archived_at IS NOT NULL THEN RAISE EXCEPTION 'lead is archived'; END IF;
   SELECT m.role INTO v_role
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin') THEN RAISE EXCEPTION 'only owners or admins assign leads'; END IF;
-  IF NOT EXISTS (SELECT 1 FROM public.members m WHERE m.user_id = p_owner_id AND m.org_id = p_org_id) THEN
+  IF NOT EXISTS (SELECT 1 FROM public.crm_actor(p_org_id, p_owner_id, false)) THEN
     RAISE EXCEPTION 'assignee is not a member of this organization';
   END IF;
   UPDATE public.crm_leads SET owner_id = p_owner_id, updated_at = now() WHERE id = p_lead_id;
@@ -267,7 +276,7 @@ BEGIN
   END IF;
   IF p_type = 'followup' AND p_due_at IS NULL THEN RAISE EXCEPTION 'follow-ups require a due date'; END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   IF p_lead_id IS NOT NULL THEN
     SELECT l.owner_id INTO v_owner FROM public.crm_leads l
@@ -290,7 +299,7 @@ BEGIN
     RAISE EXCEPTION 'buyers may only log on their assigned leads';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND OR (v_role = 'buyer' AND v_owner IS DISTINCT FROM p_actor_user_id)
       OR v_role NOT IN ('owner','admin','buyer') THEN
     RAISE EXCEPTION 'not a member of this organization';
@@ -315,7 +324,7 @@ BEGIN
     RAISE EXCEPTION 'org, actor, lead and contact are required';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   SELECT l.id, l.org_id, l.owner_id, l.archived_at INTO v_lead
     FROM public.crm_leads l WHERE l.id = p_lead_id FOR UPDATE;
@@ -323,7 +332,7 @@ BEGIN
     RAISE EXCEPTION 'record belongs to a different organization';
   END IF;
   SELECT m.role INTO v_role
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND THEN RAISE EXCEPTION 'not a member of this organization'; END IF;
   IF v_role = 'buyer' AND v_lead.owner_id IS DISTINCT FROM p_actor_user_id THEN
     RAISE EXCEPTION 'buyers may only link contacts to their assigned leads';
@@ -352,12 +361,12 @@ BEGIN
     RAISE EXCEPTION 'org, actor and record are required';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin') THEN
     RAISE EXCEPTION 'only owners or admins archive records';
   END IF;
   SELECT m.role INTO v_role
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin') THEN
     RAISE EXCEPTION 'only owners or admins archive records';
   END IF;
@@ -402,12 +411,12 @@ BEGIN
     RAISE EXCEPTION 'org, actor and display name are required';
   END IF;
   SELECT m.role, COALESCE(m.email, p_actor_user_id::text) INTO v_role, v_email
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, false) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin') THEN
     RAISE EXCEPTION 'only owners or admins create contacts';
   END IF;
   SELECT m.role INTO v_role
-    FROM public.members m WHERE m.user_id = p_actor_user_id AND m.org_id = p_org_id FOR UPDATE;
+    FROM public.crm_actor(p_org_id, p_actor_user_id, true) m;
   IF NOT FOUND OR v_role NOT IN ('owner','admin') THEN
     RAISE EXCEPTION 'only owners or admins create contacts';
   END IF;
@@ -423,8 +432,8 @@ END $$;
 -- --------------------------------------------------------------------------
 
 -- --------------------------------------------------------------------------
--- 4. Re-deployed 09 RPCs: identical bodies to 09b (verified byte-equal
---    except the SECURITY DEFINER keyword). Owner crm_owner (set below).
+-- 4. Re-deployed 09 RPCs: same bodies as 09b except SECURITY DEFINER and
+--    the assignee check, which uses crm_actor. Owner crm_owner (set below).
 -- --------------------------------------------------------------------------
 
 CREATE OR REPLACE FUNCTION public.crm_convert_opportunity(
@@ -467,7 +476,7 @@ BEGIN
     RETURN jsonb_build_object('lead_id', v_lead_id, 'created', false, 'archived', false);
   END IF;
   IF p_owner_id IS NOT NULL AND NOT EXISTS (
-    SELECT 1 FROM public.members m WHERE m.user_id = p_owner_id AND m.org_id = p_org_id) THEN
+    SELECT 1 FROM public.crm_actor(p_org_id, p_owner_id, false)) THEN
     RAISE EXCEPTION 'assignee is not a member of this organization';
   END IF;
   IF p_contact_id IS NOT NULL AND NOT EXISTS (
@@ -619,5 +628,7 @@ BEGIN
     EXECUTE format('GRANT EXECUTE ON FUNCTION public.%s TO service_role', f);
   END LOOP;
 END $$;
+
+REVOKE CREATE ON SCHEMA public FROM crm_owner;
 
 COMMIT;

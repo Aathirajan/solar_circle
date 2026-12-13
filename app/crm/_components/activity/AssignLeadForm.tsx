@@ -1,12 +1,7 @@
-import { getViewer } from '../../../../lib/viewer';
+import { crmViewer } from '../../../../lib/workspace';
 import { authClient } from '../../../../lib/supabase/server';
-import { assignLead } from '../../actions';
-
-/** Void-returning form wrapper: the RPC result is surfaced by revalidation, not by the form. */
-async function assignAction(formData: FormData): Promise<void> {
-  'use server';
-  await assignLead(formData);
-}
+import ActionForm from '@/components/ActionForm';
+import { assignForm } from '../../form-actions';
 
 type MemberRow = { user_id: string; email: string | null; role: string };
 
@@ -25,7 +20,7 @@ export default async function AssignLeadForm({
   leadId: string;
   currentOwnerId?: string | null;
 }) {
-  const v = await getViewer();
+  const v = await crmViewer();
   if (!v.userId || !v.orgId || v.orgId !== orgId) {
     return <p className="note">Sign in with your organization account to assign this lead.</p>;
   }
@@ -37,11 +32,8 @@ export default async function AssignLeadForm({
     .eq('org_id', orgId)
     .order('email');
   if (error) {
-    return (
-      <p className="err">
-        Could not load organization members: {error.message} — assignment is unavailable.
-      </p>
-    );
+    console.error(`team list failed: ${error.message}`);
+    return <p className="err" role="alert">Your team could not be loaded. Reload the page to try again.</p>;
   }
 
   const members = ((data || []) as MemberRow[]).filter((m) => m && typeof m.user_id === 'string');
@@ -56,7 +48,7 @@ export default async function AssignLeadForm({
   }
 
   return (
-    <form action={assignAction} className="stack">
+    <ActionForm action={assignForm} className="stack">
       <input type="hidden" name="org_id" value={orgId} />
       <input type="hidden" name="lead_id" value={leadId} />
       <label htmlFor="assign-owner">Assign to</label>
@@ -66,7 +58,7 @@ export default async function AssignLeadForm({
         </option>
         {members.map((m) => (
           <option key={m.user_id} value={m.user_id}>
-            {m.email || m.user_id} · {m.role}
+            {m.email || 'Teammate'}
             {m.user_id === currentOwnerId ? ' (current)' : ''}
           </option>
         ))}
@@ -74,9 +66,6 @@ export default async function AssignLeadForm({
       <button className="btn primary" style={{ justifySelf: 'start' }}>
         Assign lead
       </button>
-      <p className="note">
-        Buyers can never assign — not even to themselves. The action and the RPC enforce this.
-      </p>
-    </form>
+    </ActionForm>
   );
 }

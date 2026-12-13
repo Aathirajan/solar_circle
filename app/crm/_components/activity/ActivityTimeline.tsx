@@ -1,3 +1,5 @@
+import Link from 'next/link';
+
 /**
  * Presentational activity list. No data fetching, no actions, no auth —
  * parents pass already-scoped rows. Safe to render anywhere.
@@ -24,7 +26,9 @@ const TYPE_LABEL: Record<string, string> = {
   followup: 'Follow-up',
 };
 
-function labelFor(type: string): string {
+/** The conversion function writes a record id into its note; people only need to know what happened. */
+export const activityBody = (body: string) => body.replace(/^Converted from opportunity [0-9a-f-]{36}$/i, 'Lead started from a saved company');
+export function activityLabel(type: string): string {
   return TYPE_LABEL[type] ?? type;
 }
 
@@ -33,7 +37,7 @@ function whenFor(a: TimelineActivity): string {
   if (!raw) return 'date unknown';
   const t = Date.parse(raw);
   if (Number.isNaN(t)) return 'date unknown';
-  return new Date(t).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short' });
+  return new Date(t).toLocaleString('en-IN', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kolkata' });
 }
 
 export default function ActivityTimeline({ items }: { items: TimelineActivity[] }) {
@@ -41,19 +45,18 @@ export default function ActivityTimeline({ items }: { items: TimelineActivity[] 
     return <p className="note">No activities yet.</p>;
   }
   return (
-    <ul>
+    <ul className="plain">
       {items.map((a) => (
         <li key={a.id}>
-          <span className="badge">{labelFor(a.type)}</span>
+          <span className="badge">{activityLabel(a.type)}</span>
           {a.type === 'followup' && !a.done_at ? (
             <span className="badge warn">open</span>
           ) : null}
-          {a.body ? ` ${a.body}` : ''}
+          {a.body ? ` ${activityBody(a.body)}` : ''}
           <span className="sub">
             {whenFor(a)}
-            {a.due_at ? ` · due ${new Date(a.due_at).toLocaleDateString('en-IN')}` : ''}
-            {a.lead_id ? ` · lead ${a.lead_id.slice(0, 8)}` : ''}
-            {a.opportunity_id ? ` · opp ${a.opportunity_id.slice(0, 8)}` : ''}
+            {a.due_at ? ` · due ${new Date(a.due_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+            {a.lead_id && <> · <Link href={`/crm/leads/${a.lead_id}`}>Open lead</Link></>}
           </span>
         </li>
       ))}

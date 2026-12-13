@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getViewer } from '../../../lib/viewer';
+import { crmViewer } from '../../../lib/workspace';
 import { requireOrgRole } from '../../../lib/authz';
 import { authClient } from '../../../lib/supabase/server';
 import { isUuid } from '../../../lib/authz-pure';
@@ -23,13 +23,13 @@ export default async function ContactsPage({
 }: {
   searchParams?: Promise<Record<string, string | string[] | undefined>>;
 }) {
-  const v = await getViewer();
+  const v = await crmViewer();
   if (!v.userId) {
     return (
       <main className="wrap band">
         <h1>Contacts</h1>
         <p>
-          <Link href="/login">Sign in</Link> to view your organization contacts.
+          <Link href="/login">Sign in</Link> to view your contacts.
         </p>
       </main>
     );
@@ -38,7 +38,7 @@ export default async function ContactsPage({
     return (
       <main className="wrap band">
         <h1>Contacts</h1>
-        <p className="note">Your account is not linked to an organization yet — ask your org admin to add you.</p>
+        <p className="note">Your CRM could not be opened just now. Reload the page; if it keeps happening, contact SolarCircle.</p>
       </main>
     );
   }
@@ -46,12 +46,12 @@ export default async function ContactsPage({
   let role: 'owner' | 'admin' | 'buyer';
   try {
     ({ role } = await requireOrgRole(v.orgId, ['owner', 'admin', 'buyer']));
-  } catch (e) {
+  } catch {
     return (
       <main className="wrap band">
         <h1>Contacts</h1>
         <p className="note" role="alert">
-          Contacts are unavailable: {e instanceof Error ? e.message : 'not a member of this organization'}
+          Your contacts could not be opened. Reload the page to try again.
         </p>
       </main>
     );
@@ -67,12 +67,12 @@ export default async function ContactsPage({
     .order('display_name', { ascending: true })
     .limit(200);
   if (error) {
+    console.error(`CRM contacts read failed: ${error.message}`);
     return (
       <main className="wrap band">
         <h1>Contacts</h1>
         <p className="note" role="alert">
-          Contacts are unavailable: {error.message} — the CRM tables or migrations may not be applied yet. No data
-          is shown rather than a partial list.
+          Your contacts could not be loaded. Reload the page to try again.
         </p>
       </main>
     );
@@ -95,9 +95,10 @@ export default async function ContactsPage({
       .is('archived_at', null)
       .maybeSingle();
     if (leadErr) {
-      leadError = leadErr.message;
+      console.error(`CRM lead read failed: ${leadErr.message}`);
+      leadError = 'reload the page to try again';
     } else if (!lead) {
-      leadError = 'lead not found in this organization';
+      leadError = 'lead not found in your CRM';
     } else {
       leadOwnerId = (lead as { owner_id: string | null }).owner_id;
       leadContactId = (lead as { contact_id: string | null }).contact_id;
@@ -107,11 +108,11 @@ export default async function ContactsPage({
     leadId !== null && leadError === null && (canManage || (role === 'buyer' && !!leadOwnerId && leadOwnerId === v.userId));
 
   return (
-    <main className="wrap band">
+    <main className="wrap band crm-page">
       <p className="crumb">
-        <Link href="/crm">← Pipeline</Link> · <Link href="/crm/leads">Lead context</Link>
+        <Link href="/crm">← Pipeline</Link> · <Link href="/crm/leads">Leads</Link>
       </p>
-      <h1>Contacts · {v.orgName || 'Your organization'}</h1>
+      <h1>Contacts · {v.personal ? 'My workspace' : v.orgName || 'Your company'}</h1>
 
       {leadId ? (
         <section>
@@ -142,8 +143,7 @@ export default async function ContactsPage({
               {c.display_name}
               {c.company_name ? ` · ${c.company_name}` : ''}
               {c.phone ? ` · ${c.phone}` : ''}
-              {c.email ? ` · ${c.email}` : ''} ·{' '}
-              <Link href="/crm/leads">view in lead context</Link>
+              {c.email ? ` · ${c.email}` : ''}
             </li>
           ))}
         </ul>

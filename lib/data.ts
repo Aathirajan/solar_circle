@@ -37,7 +37,7 @@ export const pincode = unstable_cache(async (pin: string): Promise<PinStat | nul
   const { data } = await db().from('pincode_stats').select('*').eq('pincode', pin).maybeSingle();
   return data ? fixStat(data) : null;
 }, ['pincode'], { revalidate: 3600, tags: ['pincode-stats'] });
-/** Verified leads of a pincode, biggest roofs first. The first three are the public preview. */
+/** Verified leads of a pincode, biggest roofs first. Subscriber-only. */
 export async function pincodeLeads(pin: string, limit = 500): Promise<Lead[]> {
   const { data, error } = await db().from('app_leads').select('*').eq('pincode', pin)
     .order('planning_kwp', { ascending: false, nullsFirst: false }).order('verified_score', { ascending: false }).order('lead_id').limit(limit);
@@ -90,6 +90,32 @@ export async function verifications(leadId: number): Promise<Verification[]> {
     return [];
   }
   return (data || []) as Verification[];
+}
+
+/** Apollo.io company + senior people for a lead, filled by the pipeline's `apollo` stage (supabase/sql/15). */
+export type ApolloCompany = { match: string; name: string | null; website: string | null; domain: string | null; linkedin_url: string | null;
+  phone: string | null; city: string | null; employees: number | null; industry: string | null; checked_on: string };
+export type ApolloContact = { id: number; name: string | null; title: string | null; seniority: string | null; email: string | null;
+  email_status: string | null; phone: string | null; linkedin_url: string | null; checked_on: string };
+export async function apolloContacts(leadId: number): Promise<{ company: ApolloCompany | null; people: ApolloContact[] }> {
+  const [co, ppl] = await Promise.all([
+    db().from('apollo_companies').select('match, name, website, domain, linkedin_url, phone, city, employees, industry, checked_on').eq('lead_id', leadId).maybeSingle(),
+    db().from('apollo_contacts').select('id, name, title, seniority, email, email_status, phone, linkedin_url, checked_on').eq('lead_id', leadId).order('id').limit(10),
+  ]);
+  // Quiet when the tables are missing (migration 15 not applied yet): the page still renders.
+  if (co.error || ppl.error) return { company: null, people: [] };
+  const company = co.data as ApolloCompany | null;
+  return { company: company && company.match !== 'not found' && company.match !== 'check failed' ? company : null, people: (ppl.data || []) as ApolloContact[] };
+}
+
+/** Extra phones and emails from the company's own website and business directories (supabase/sql/18). */
+export type LeadContact = { id: number; kind: 'phone' | 'email'; value: string; phone_type: 'mobile' | 'landline' | 'whatsapp' | null;
+  source: 'website' | 'directory'; source_url: string; match: 'confirmed' | 'possible'; checked_on: string };
+export async function leadContacts(leadId: number): Promise<LeadContact[]> {
+  const { data, error } = await db().from('lead_contacts').select('id, kind, value, phone_type, source, source_url, match, checked_on')
+    .eq('lead_id', leadId).order('match').order('rank').order('id').limit(30);
+  // Quiet when the table is missing (migration 18 not applied yet): the page still renders.
+  return error ? [] : (data || []) as LeadContact[];
 }
 
 /** Public sample lead for the landing page. Masking happens HERE, server-side and before caching:

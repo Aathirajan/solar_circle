@@ -5,12 +5,15 @@ import '@fontsource/inter/500.css';
 import '@fontsource/inter/600.css';
 import { getViewer } from '@/lib/viewer';
 import Nav from '@/components/Nav';
+import { siteUrl } from '@/lib/site';
 import './globals.css';
 
 // Brand display face (brand kit: Montserrat 700/800). next/font self-hosts it at build time: no runtime font request.
 const montserrat = Montserrat({ subsets: ['latin'], weight: ['600', '700', '800'], variable: '--font-montserrat', display: 'swap' });
 
 export const metadata: Metadata = {
+  metadataBase: new URL(siteUrl()),
+  openGraph: { url: '/', siteName: 'SolarCircle', type: 'website' },
   title: 'SolarCircle · Verified rooftop solar leads for EPCs', description: 'Verified C&I rooftop solar leads by pincode for solar EPCs in Tamil Nadu.',
   icons: { icon: [{ url: '/favicon.svg', type: 'image/svg+xml' }, { url: '/favicon.ico', sizes: 'any' }], apple: '/apple-touch-icon.png' },
   manifest: '/site.webmanifest',

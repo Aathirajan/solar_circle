@@ -15,9 +15,10 @@ const styleFor = (dark: boolean) => process.env.NEXT_PUBLIC_MAP_STYLE || `https:
  * Attribution is required by the provider and is always shown expanded. */
 const SAT_TILES = process.env.NEXT_PUBLIC_SATELLITE_TILES || 'https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}';
 const SAT_ATTRIBUTION = process.env.NEXT_PUBLIC_SATELLITE_ATTRIBUTION || 'Imagery © Esri, Maxar, Earthstar Geographics, and the GIS User Community';
+// maxzoom 18: Esri has no level 19 outside the big cities (61 of 63 Sivakasi roofs) and shows "Map data not yet available"; MapLibre enlarges level 18 instead.
 const satelliteStyle = (): maplibregl.StyleSpecification => ({
   version: 8,
-  sources: { sat: { type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 19, attribution: SAT_ATTRIBUTION } },
+  sources: { sat: { type: 'raster', tiles: [SAT_TILES], tileSize: 256, maxzoom: 18, attribution: SAT_ATTRIBUTION } },
   layers: [{ id: 'sat', type: 'raster', source: 'sat' }],
 });
 const esc = (s: string) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]!));

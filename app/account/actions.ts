@@ -1,9 +1,11 @@
 'use server';
 import { revalidatePath } from 'next/cache';
+import { authCallbackUrl } from '@/lib/site';
 import { db } from '@/lib/supabase/admin';
 import { getViewer } from '@/lib/viewer';
 import { requireOrgRole, isEmail, audit } from '@/lib/authz';
 import type { OrgRole } from '@/lib/authz-pure';
+import { formResult, type FormResult } from '@/lib/form-result';
 
 const s = (f: FormData, k: string) => String(f.get(k) || '').trim();
 
@@ -16,9 +18,14 @@ const s = (f: FormData, k: string) => String(f.get(k) || '').trim();
  * - Invites can only grant 'admin' or 'buyer': ownership transfer and
  *   platform roles are out of scope here by design.
  */
-export async function inviteMember(f: FormData) {
+export async function inviteMember(_: FormResult, f: FormData): Promise<FormResult> {
+  return formResult(() => invite(f));
+}
+
+async function invite(f: FormData): Promise<string> {
   const v0 = await getViewer();
   if (!v0.userId || !v0.orgId) throw new Error('sign in with a workspace account first');
+  if (v0.personal) throw new Error('set up your company before inviting teammates');
   const { v } = await requireOrgRole(v0.orgId, ['owner']);
   const email = s(f, 'email').toLowerCase();
   const roleRaw = s(f, 'role');
@@ -31,13 +38,18 @@ export async function inviteMember(f: FormData) {
   if (row) {
     if (row.org_id && row.org_id !== v.orgId) throw new Error('that account already belongs to another organization');
     if (row.org_id === v.orgId) throw new Error('that account is already on your team');
-    await db().from('members').update({ org_id: v.orgId, role }).eq('user_id', row.user_id).is('org_id', null);
+    const { error, count } = await db().from('members').update({ org_id: v.orgId, role }, { count: 'exact' }).eq('user_id', row.user_id).is('org_id', null);
+    if (error || count !== 1) throw new Error('could not add them to your team, try again');
   } else {
-    const site = process.env.NEXT_PUBLIC_SITE_URL || '';
-    const { data, error } = await db().auth.admin.inviteUserByEmail(email, { redirectTo: `${site}/auth/callback` });
+    const { data, error } = await db().auth.admin.inviteUserByEmail(email, { redirectTo: authCallbackUrl() });
     if (error || !data.user) throw new Error('could not send the invite, try again');
-    await db().from('members').insert({ user_id: data.user.id, email, org_id: v.orgId, role });
+    const { error: linkError } = await db().from('members').insert({ user_id: data.user.id, email, org_id: v.orgId, role });
+    if (linkError) {
+      console.error(`invite link failed: ${linkError.message}`);
+      throw new Error('the invite was sent, but they could not be added to your team. Contact us and we will fix it');
+    }
   }
   await audit('member.invited', { orgId: v.orgId, target: `${email} (${role})`, email: v.email });
   revalidatePath('/account');
+  return row ? `${email} is on your team now.` : `Invite sent to ${email}.`;
 }

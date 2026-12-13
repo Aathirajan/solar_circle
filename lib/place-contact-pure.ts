@@ -46,5 +46,15 @@ export function parsePlaceContact(placeId: string, body: unknown): PlaceContact 
   };
 }
 
+/** Last 10 digits: the same Indian number however it is written (0 / +91 / spaces). */
+export const phoneKey = (p: string) => p.replace(/\D/g, '').slice(-10);
+
+/** "+919750957913" -> "+91 97509 57913"; Sivakasi-style landlines keep their 4-digit area code. */
+export const showPhone = (p: string, type?: string | null) => {
+  const m = /^\+91(\d{10})$/.exec(p);
+  if (!m) return p;
+  return type === 'landline' ? `0${m[1].slice(0, 4)} ${m[1].slice(4)}` : `+91 ${m[1].slice(0, 5)} ${m[1].slice(5)}`;
+};
+
 /** tel: href from a displayed number: digits and a leading + only. */
 export const phoneHref = (p: string) => `tel:${p.replace(/[^\d+]/g, '')}`;

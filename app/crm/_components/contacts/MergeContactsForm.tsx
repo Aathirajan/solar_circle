@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { mergeContacts } from '../../actions';
+import { useSettle } from '@/lib/use-settle';
+import { mergeContactsForm } from '../../form-actions';
 import { contactDuplicateHint } from './contact-helpers';
 import type { ContactOption as PickerOption } from './ContactPicker';
 
@@ -40,6 +41,7 @@ export default function MergeContactsForm({
   contacts: PickerOption[];
   canMerge: boolean;
 }) {
+  const settle = useSettle();
   const [survivorId, setSurvivorId] = useState('');
   const [duplicateId, setDuplicateId] = useState('');
   const [confirmed, setConfirmed] = useState(false);
@@ -72,10 +74,10 @@ export default function MergeContactsForm({
     }
     setPending(true);
     try {
-      await mergeContacts(formData);
-      setMerged(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not merge the contacts.');
+      const r = await mergeContactsForm(formData);
+      if (r?.ok) { setMerged(true); settle(); } else setError(r?.message ?? 'try again');
+    } catch {
+      setError('no connection, try again');
     } finally {
       setPending(false);
     }
@@ -138,7 +140,7 @@ export default function MergeContactsForm({
         </label>
       </p>
       {error ? (
-        <p className="note" role="alert">
+        <p className="err" role="alert">
           Could not merge: {error}
         </p>
       ) : null}

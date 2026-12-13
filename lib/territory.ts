@@ -32,6 +32,18 @@ export function areaTooltip(postOffices: string | null | undefined, corporation:
   return all.length ? `${all.join(', ')} · ${regionOf(corporation)}` : regionOf(corporation);
 }
 
+/** A matched roof further than this from the centre of its pincode is almost always another site of the same company. */
+export const OTHER_SITE_KM = 30;
+/** Straight-line distance in km, or null when a coordinate is missing. */
+export function kmBetween(a: { lat: number | null; lng: number | null }, b: { lat: number | null; lng: number | null }): number | null {
+  if (a.lat == null || a.lng == null || b.lat == null || b.lng == null) return null;
+  const rad = Math.PI / 180, x = (b.lng - a.lng) * rad * Math.cos(((a.lat + b.lat) / 2) * rad), y = (b.lat - a.lat) * rad;
+  return Math.sqrt(x * x + y * y) * 6371;
+}
+
+/** Registry addresses often repeat whole parts ("Solipalayam Road,, Solipalayam Road"); show each once. */
+export const tidyAddress = (a: string) => [...new Map(a.replace(/^\s*regd\.?\s*office\s*:?/i, '').split(',').map((x) => x.trim()).filter(Boolean).map((x) => [x.toLowerCase(), x])).values()].join(', ');
+
 /** Capacity label. Never "0 MWp": unsized pincodes say so, tiny ones read "<0.1 MWp". */
 export function mwpText(kwp: number | null | undefined): string {
   const k = Number(kwp) || 0;

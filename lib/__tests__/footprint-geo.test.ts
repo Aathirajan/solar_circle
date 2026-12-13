@@ -43,8 +43,8 @@ describe('footprint geometry for display', () => {
 describe('lead page footprint display', () => {
   const page = readFileSync(join(__dirname, '../../app/leads/[id]/page.tsx'), 'utf8');
   it('reads the footprint only after the subscriber gate', () => {
-    expect(page.indexOf('if (!subscriber) return')).toBeGreaterThan(0);
-    expect(page.indexOf('roofFootprint(l.roof_id)')).toBeGreaterThan(page.indexOf('if (!subscriber) return'));
+    expect(page.indexOf('if (!l || !canSeePincode(v, l.pincode))')).toBeGreaterThan(0);
+    expect(page.indexOf('roofFootprint(l.roof_id)')).toBeGreaterThan(page.indexOf('if (!l || !canSeePincode(v, l.pincode))'));
   });
   it('labels the outline as detected, not a roof boundary or usable solar area', () => {
     expect(page).toContain('not a surveyed roof boundary and not the usable solar area');

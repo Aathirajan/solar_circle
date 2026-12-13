@@ -1,0 +1,68 @@
+/* Co-branded proposal. Each .b-page is one A4 sheet, on screen and on paper.
+   --p ours, --a our highlight, --c theirs (see Brochure.tsx). Colours are fixed: paper has no dark mode. */
+.brochure{--ink-b:#14201b;--mute-b:#4c5a53;--rule-b:#d9e0dc;display:grid;gap:24px;justify-content:center;overflow-x:auto;padding:4px 4px 24px;
+  color:var(--ink-b);font:15px/1.55 var(--font-text),system-ui,sans-serif;-webkit-print-color-adjust:exact;print-color-adjust:exact}
+.brochure *{box-sizing:border-box}
+.brochure h1,.brochure h2,.brochure h3{font-family:var(--font-display),system-ui,sans-serif;margin:0;color:inherit}
+.b-page{position:relative;width:210mm;height:297mm;padding:16mm 18mm 22mm;background:#fff;box-shadow:0 1px 3px #0002,0 8px 30px #0001;overflow:hidden;display:flex;flex-direction:column;gap:7mm;border-left:4mm solid var(--c-line)}
+.b-logo{display:inline-flex;align-items:center;max-width:62mm;height:13mm}
+/* Height first: an SVG without its own size would otherwise collapse to nothing. */
+.b-logo img{display:block;height:100%;width:auto;max-width:62mm;object-fit:contain}
+.b-logo b{font:700 17px/1.15 var(--font-display),system-ui,sans-serif;color:var(--ink-b);overflow-wrap:anywhere}
+.b-head{display:flex;justify-content:space-between;align-items:center;gap:10mm;padding-bottom:6mm;border-bottom:1px solid var(--rule-b)}
+.b-page h2{font-size:32px;font-weight:700;letter-spacing:-.02em;line-height:1.1;color:var(--p-ink)}
+.b-page h3{font-size:18px;font-weight:700}
+.b-page p{margin:0;max-width:70ch}
+.b-foot{position:absolute;left:18mm;right:18mm;bottom:10mm;display:flex;justify-content:space-between;font-size:12px;color:var(--mute-b)}
+.b-small{font-size:12px;line-height:1.5;color:var(--mute-b)}
+
+.b-cover{background:var(--p);color:var(--on-p);border-left-color:var(--c-dark);padding-bottom:20mm}
+.b-logos{display:flex;gap:5mm;flex-wrap:wrap}
+.b-cover .b-logo{background:#fff;border-radius:2mm;padding:3.5mm 5mm;height:19mm;max-width:80mm}
+.b-hero{flex:1;min-height:0;width:100%}
+.b-hero path{fill:var(--c-dark);stroke:var(--on-p);stroke-width:1.5;stroke-linejoin:round}
+.b-title h1{font-size:50px;font-weight:800;letter-spacing:-.025em;line-height:1.05;text-wrap:balance;overflow-wrap:anywhere}
+.b-title em{font-style:normal;color:var(--a)}
+.b-title p{margin-top:5mm;font-size:16px}
+.b-title p+p{margin-top:1mm}
+
+.b-note{font-size:17px;white-space:pre-line}
+.b-roof{display:grid;gap:9mm}
+.brochure figure{margin:0}
+.b-roof svg{width:100%;display:block}
+.b-roof path{fill:var(--c-line);fill-opacity:.28;stroke:var(--c-line);stroke-width:2.5;stroke-linejoin:round}
+.b-roof line{stroke:var(--ink-b);stroke-width:2}
+.brochure svg text{font:12px var(--font-text),system-ui,sans-serif;fill:var(--ink-b)}
+.brochure figcaption{margin-top:3mm;font-size:12px;color:var(--mute-b)}
+.b-roof dl{margin:0;display:grid;gap:5mm 9mm;grid-template-columns:1fr 1fr}
+.b-roof dt{font-size:12px;color:var(--mute-b)}
+.b-roof dd{margin:0;font-weight:500}
+.b-roof div:last-child dd{font:700 26px/1.15 var(--font-display),system-ui,sans-serif;color:var(--p-ink)}
+
+.b-figs{display:grid;grid-template-columns:1fr 1fr;gap:7mm 9mm}
+.b-figs div{border-top:2px solid var(--c-line);padding-top:3mm}
+.b-figs b{display:block;font:700 27px/1.15 var(--font-display),system-ui,sans-serif;font-variant-numeric:tabular-nums;color:var(--p-ink)}
+.b-figs span{font-size:13px;color:var(--mute-b)}
+.b-cash h3{margin-bottom:3mm}
+.b-cash svg{width:100%;display:block}
+.b-cash .pos{fill:var(--p-ink)}
+.b-cash .neg{fill:#c5cec9}
+.b-cash line{stroke:var(--ink-b);stroke-width:1}
+
+.b-steps{margin:0;padding-left:6mm;display:grid;gap:4mm}
+.b-steps li{padding-left:2mm}
+.b-steps li::marker{font-weight:700;color:var(--p-ink)}
+.b-about{margin-top:auto;background:var(--p);color:var(--on-p);border-radius:3mm;padding:8mm;display:grid;gap:3mm}
+.b-about p{white-space:pre-line}
+.b-contact{display:flex;flex-wrap:wrap;gap:1mm 6mm;font-weight:600}
+
+@media screen and (max-width:860px){.brochure{justify-content:start}.b-page{zoom:.45}}
+@page brochure{size:A4;margin:0}
+@media print{
+  html,body{background:#fff}
+  .sitehead,.foot,.no-print{display:none!important}
+  main:has(.brochure){padding:0;margin:0;max-width:none}
+  .brochure{display:block;overflow:visible;padding:0}
+  .b-page{page:brochure;zoom:1;box-shadow:none;break-after:page;break-inside:avoid}
+  .b-page:last-child{break-after:auto}
+}

@@ -21,6 +21,8 @@
  */
 import { revalidatePath } from 'next/cache';
 import { getViewer } from '../../lib/viewer';
+import { crmViewer } from '../../lib/workspace';
+import { requireLeadAccess } from '../../lib/lead-access';
 import { requireOrgRole, audit } from '../../lib/authz';
 import { db } from '../../lib/supabase/admin';
 import { authClient } from '../../lib/supabase/server';
@@ -36,6 +38,10 @@ import {
   parseConvertOpportunityInput,
   parseConvertLeadToProjectInput,
   parseMergeContactsInput,
+  parseSetDealInput,
+  parseCompleteActivityInput,
+  parseLogCallInput,
+  parseSetSolarInput,
 } from '../../lib/crm-input';
 
 
@@ -107,6 +113,7 @@ export async function saveOpportunity(f: FormData) {
   if (role === 'buyer' && input.assignedTo !== actorId) {
     throw new Error('buyers may only save opportunities assigned to themselves');
   }
+  await requireLeadAccess(await getViewer(), input.facilityLeadId);
   const data = await callRpc<{ opportunity_id: string; created: boolean }>('crm_save_opportunity', {
     p_org_id: input.orgId,
     p_actor_user_id: actorId,
@@ -117,6 +124,76 @@ export async function saveOpportunity(f: FormData) {
   });
   revalidatePath('/crm');
   return { ok: true, ...data };
+}
+
+/**
+ * Save button entry point: finds (or opens) the caller's workspace and assigns
+ * the opportunity to them. Returns errors instead of throwing, because thrown
+ * messages are hidden from the browser in production builds.
+ */
+export async function saveLead(leadId: number): Promise<{ ok: true; created: boolean } | { ok: false; error: string }> {
+  try {
+    const v = await crmViewer();
+    if (!v.userId) throw new Error('sign in first');
+    if (!v.orgId) throw new Error('your CRM could not be opened, try again');
+    const f = new FormData();
+    f.set('org_id', v.orgId);
+    f.set('facility_lead_id', String(leadId));
+    f.set('assigned_to', v.userId);
+    const r = await saveOpportunity(f);
+    return { ok: true, created: r.created };
+  } catch (e) {
+    return { ok: false, error: e instanceof Error ? e.message : 'save failed' };
+  }
+}
+
+/** Deal value and expected close date (both needed before the Proposal stage). Buyers: assigned leads only. */
+export async function setDeal(f: FormData) {
+  const input = parseSetDealInput(f);
+  const { actorId, role } = await actorInOrg(input.orgId, ['owner', 'admin', 'buyer']);
+  if (role === 'buyer') await assertBuyerOwnsLead(input.orgId, actorId, input.leadId);
+  await callRpc('crm_set_deal', {
+    p_org_id: input.orgId,
+    p_actor_user_id: actorId,
+    p_lead_id: input.leadId,
+    p_value_inr: input.valueInr,
+    p_close_on: input.closeOn,
+  });
+  revalidatePath('/crm', 'layout');
+}
+
+/** Record a call: its result, their interest and an optional follow-up, in one step. Buyers: assigned leads only. */
+export async function logCall(f: FormData): Promise<{ moved: boolean }> {
+  const input = parseLogCallInput(f);
+  const { actorId, role } = await actorInOrg(input.orgId, ['owner', 'admin', 'buyer']);
+  if (role === 'buyer') await assertBuyerOwnsLead(input.orgId, actorId, input.leadId);
+  const data = await callRpc<{ moved: boolean }>('crm_log_call', {
+    p_org_id: input.orgId, p_actor_user_id: actorId, p_lead_id: input.leadId, p_outcome: input.outcome,
+    p_interest: input.interest, p_note: input.note, p_follow_up_at: input.followUpAt,
+  });
+  revalidatePath('/crm', 'layout');
+  return { moved: !!data?.moved };
+}
+
+/** Save electricity, site and step details. Only the fields in the form change. Buyers: assigned leads only. */
+export async function setSolar(f: FormData) {
+  const input = parseSetSolarInput(f);
+  const { actorId, role } = await actorInOrg(input.orgId, ['owner', 'admin', 'buyer']);
+  if (role === 'buyer') await assertBuyerOwnsLead(input.orgId, actorId, input.leadId);
+  await callRpc('crm_set_solar', { p_org_id: input.orgId, p_actor_user_id: actorId, p_lead_id: input.leadId, p_fields: input.fields });
+  revalidatePath('/crm', 'layout');
+}
+
+/** Tick off a follow-up. The RPC limits buyers to their own. */
+export async function completeFollowup(f: FormData) {
+  const input = parseCompleteActivityInput(f);
+  const { actorId } = await actorInOrg(input.orgId, ['owner', 'admin', 'buyer']);
+  await callRpc('crm_complete_activity', {
+    p_org_id: input.orgId,
+    p_actor_user_id: actorId,
+    p_activity_id: input.activityId,
+  });
+  revalidatePath('/crm', 'layout');
 }
 
 /** Advance (or owner/admin-correct) a lead stage. `won` is never issued here. */

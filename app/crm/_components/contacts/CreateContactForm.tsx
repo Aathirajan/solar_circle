@@ -1,7 +1,8 @@
 'use client';
 
 import { useState } from 'react';
-import { createContact } from '../../actions';
+import { useSettle } from '@/lib/use-settle';
+import { createContactForm } from '../../form-actions';
 import { contactCreateError } from './contact-helpers';
 
 /**
@@ -10,12 +11,13 @@ import { contactCreateError } from './contact-helpers';
  * Client validation mirrors the server parser for friendly messages only.
  */
 export default function CreateContactForm({ orgId, canCreate }: { orgId: string; canCreate: boolean }) {
+  const settle = useSettle();
   const [error, setError] = useState<string | null>(null);
   const [saved, setSaved] = useState(false);
   const [pending, setPending] = useState(false);
 
   if (!canCreate) {
-    return <p className="note">Only owners or admins can create contacts — buyers link existing contacts to their assigned leads instead.</p>;
+    return <p className="note">Only owners and admins can add contacts. You can link an existing contact to your own leads.</p>;
   }
 
   async function onSubmit(formData: FormData) {
@@ -32,10 +34,10 @@ export default function CreateContactForm({ orgId, canCreate }: { orgId: string;
     }
     setPending(true);
     try {
-      await createContact(formData);
-      setSaved(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not create the contact.');
+      const r = await createContactForm(formData);
+      if (r?.ok) { setSaved(true); settle(); } else setError(r?.message ?? 'try again');
+    } catch {
+      setError('no connection, try again');
     } finally {
       setPending(false);
     }
@@ -65,7 +67,7 @@ export default function CreateContactForm({ orgId, canCreate }: { orgId: string;
         <input id="cc-company" name="company_name" maxLength={200} placeholder="Company" />
       </p>
       {error ? (
-        <p className="note" role="alert">
+        <p className="err" role="alert">
           Could not save: {error}
         </p>
       ) : null}

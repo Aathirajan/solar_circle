@@ -3,7 +3,11 @@ import { redirect } from 'next/navigation';
 import { getViewer } from '@/lib/viewer';
 import { db } from '@/lib/supabase/admin';
 import { inr } from '@/lib/format';
+import ActionForm from '@/components/ActionForm';
 import { inviteMember } from './actions';
+
+/** members.role as people read it. `buyer` is the stored name for a regular teammate. */
+const ROLE: Record<string, string> = { owner: 'Owner', admin: 'Admin', buyer: 'Member' };
 
 export const dynamic = 'force-dynamic';
 export default async function Account() {
@@ -16,10 +20,10 @@ export default async function Account() {
   const isOwner = myRole === 'owner' || v.isAdmin;
   return (
     <main className="wrap band">
-      <header className="pagehead"><div><p className="eyebrow">Account</p><h1>{v.orgName || 'Your account'}</h1>
+      <header className="pagehead"><div><p className="eyebrow">Account</p><h1>{(!v.personal && v.orgName) || 'Your account'}</h1>
         <p className="lede">Signed in as {v.email}{v.isAdmin ? ' · admin' : ''}</p></div>
-        {v.orgId && <div className="actions"><Link className="btn" href="/crm">Open CRM</Link><Link className="btn" href="/">Territories</Link></div>}</header>
-      {!v.orgId && !v.isAdmin && <p>Your workspace is not set up yet. <Link href="/onboarding" className="btn primary" style={{ marginLeft: 8 }}>Set up your company</Link></p>}
+        {<div className="actions"><Link className="btn" href="/crm">Open CRM</Link><Link className="btn" href="/">Territories</Link></div>}</header>
+      {(!v.orgId || v.personal) && !v.isAdmin && <p>You can use the CRM on your own. Set up a company only to share it with teammates; your CRM records move with you. <Link href="/onboarding" className="btn" style={{ marginLeft: 8 }}>Set up a company</Link></p>}
       {reqs.length > 0 && <>
         <h2 className="h-sec">Your reservation requests</h2>
         <div className="scroll"><table><thead><tr><th>When</th><th>Pincode</th><th>Seat</th><th>Status</th></tr></thead><tbody>
@@ -32,20 +36,20 @@ export default async function Account() {
           <tr key={s.pincode}><td><Link href={`/p/${s.pincode}`}>{s.pincode}</Link></td><td>{p?.corporation}</td><td>{p?.tier}</td><td>{s.seat}</td><td className="n">{inr(s.price_monthly)}</td><td>{s.status}</td><td>{s.starts_on}</td>
             <td><a className="btn small" href={`/api/export?pincode=${s.pincode}`}>CSV</a></td></tr>); })}
       </tbody></table></div></>}
-      {v.orgId && <>
+      {v.orgId && !v.personal && <>
         <h2 className="h-sec">Team</h2>
         <div className="scroll"><table><thead><tr><th>Email</th><th>Role</th></tr></thead><tbody>
-          {(team as { email: string; role: string }[]).map((m) => <tr key={m.email}><td>{m.email}{m.email === v.email ? ' (you)' : ''}</td><td>{m.role}</td></tr>)}
+          {(team as { email: string; role: string }[]).map((m) => <tr key={m.email}><td>{m.email}{m.email === v.email ? ' (you)' : ''}</td><td>{ROLE[m.role] ?? m.role}</td></tr>)}
         </tbody></table></div>
         {isOwner ? (
-          <form action={inviteMember} className="stack" style={{ maxWidth: 480, marginTop: 12 }}>
+          <ActionForm action={inviteMember} className="stack" style={{ maxWidth: 480, marginTop: 12 }} clearOnOk>
             <label htmlFor="iemail">Invite a teammate</label>
             <input id="iemail" name="email" type="email" required placeholder="colleague@company.in" autoComplete="email" />
             <label htmlFor="irole">Role</label>
-            <select id="irole" name="role" defaultValue="buyer"><option value="buyer">Buyer — browses subscribed leads</option><option value="admin">Admin — manages team and seats</option></select>
+            <select id="irole" name="role" defaultValue="buyer"><option value="buyer">Member: works the leads assigned to them</option><option value="admin">Admin: assigns and manages every lead</option></select>
             <button className="btn primary" style={{ justifySelf: 'start' }}>Send invite</button>
-          </form>
-        ) : <p className="note">Only the workspace owner can invite teammates{myRole ? ` (you are ${myRole})` : ''}.</p>}
+          </ActionForm>
+        ) : <p className="note">Only the workspace owner can invite teammates{myRole ? ` (your role: ${ROLE[myRole] ?? myRole})` : ''}.</p>}
       </>}
     </main>
   );

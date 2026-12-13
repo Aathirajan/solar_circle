@@ -36,7 +36,10 @@ export type { Seat } from './authz-pure';
 export async function getOrgMembership(userId: string, orgId: string): Promise<OrgRole | null> {
   const { data } = await db().from('members').select('role').eq('user_id', userId).eq('org_id', orgId).maybeSingle();
   const role = (data as { role: string } | null)?.role;
-  return role && isOrgRole(role) ? role : null;
+  if (role) return isOrgRole(role) ? role : null;
+  // A personal workspace has no members row: its one user is the owner.
+  const { data: own } = await db().from('organizations').select('id').eq('id', orgId).eq('personal_user_id', userId).maybeSingle();
+  return own ? 'owner' : null;
 }
 
 /**
