@@ -9,6 +9,7 @@
  */
 import { isUuid, isPositiveInt, isEmail } from './authz-pure';
 import { isCrmStage } from './crm-stages';
+import { CALL_OUTCOME, DATE_FIELDS, ENUM_FIELDS, INTEREST, NUMBER_FIELDS, TEXT_FIELDS } from './crm-solar';
 
 const s = (f: FormData, k: string): string => String(f.get(k) ?? '').trim();
 const optUuid = (raw: string): string | null => {
@@ -31,6 +32,11 @@ const optNum = (raw: string): number | null => {
 const ACTIVITY_TYPES = ['note', 'call', 'visit', 'whatsapp', 'stage_change', 'followup'] as const;
 const ARCHIVE_KINDS = ['lead', 'contact', 'opportunity'] as const;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
+const optDate = (raw: string): string | null => {
+  if (!raw) return null;
+  if (!DATE_RE.test(raw) || Number.isNaN(Date.parse(raw))) throw new Error('invalid date');
+  return raw;
+};
 
 /* ------------------------------------------------------------------ */
 /* Input parsers (pure wrt auth: FormData in, validated params out).   */
@@ -178,4 +184,44 @@ export function parseMergeContactsInput(f: FormData): MergeContactsInput {
   const duplicateId = reqUuid(f, 'duplicate_id', 'duplicate contact not found in this organization');
   if (survivorId === duplicateId) throw new Error('cannot merge a contact into itself');
   return { orgId, survivorId, duplicateId };
+}
+
+export function parseSetDealInput(f: FormData): { orgId: string; leadId: string; valueInr: number | null; closeOn: string | null } {
+  const valueInr = optNum(s(f, 'expected_value_inr').replace(/[,\s₹]/g, ''));
+  if (valueInr !== null && valueInr < 0) throw new Error('estimate must be non-negative');
+  const closeOn = s(f, 'expected_close_on') || null;
+  if (closeOn && (!DATE_RE.test(closeOn) || Number.isNaN(Date.parse(closeOn)))) throw new Error('required close date is invalid');
+  return { orgId: reqUuid(f, 'org_id'), leadId: reqUuid(f, 'lead_id', 'lead not found'), valueInr, closeOn };
+}
+
+export function parseCompleteActivityInput(f: FormData): { orgId: string; activityId: string } {
+  return { orgId: reqUuid(f, 'org_id'), activityId: reqUuid(f, 'activity_id', 'required follow-up is missing') };
+}
+
+export type LogCallInput = { orgId: string; leadId: string; outcome: string; interest: string | null; note: string; followUpAt: string | null };
+export function parseLogCallInput(f: FormData): LogCallInput {
+  const outcome = s(f, 'outcome');
+  if (!Object.hasOwn(CALL_OUTCOME, outcome)) throw new Error('required: choose how the call went');
+  const interest = s(f, 'interest') || null;
+  if (interest && !Object.hasOwn(INTEREST, interest)) throw new Error('invalid interest');
+  return { orgId: reqUuid(f, 'org_id'), leadId: reqUuid(f, 'lead_id', 'lead not found'), outcome, interest, note: s(f, 'note').slice(0, 4000), followUpAt: optDate(s(f, 'follow_up_on')) };
+}
+
+/** Only the fields the form contained are returned; a field left blank clears what was saved. */
+export function parseSetSolarInput(f: FormData): { orgId: string; leadId: string; fields: Record<string, string | number | null> } {
+  const fields: Record<string, string | number | null> = {};
+  for (const [k, allowed] of Object.entries(ENUM_FIELDS)) if (f.has(k)) {
+    const v = s(f, k) || null;
+    if (v && !Object.hasOwn(allowed, v)) throw new Error(`invalid ${k.replace(/_/g, ' ')}`);
+    fields[k] = v;
+  }
+  for (const k of NUMBER_FIELDS) if (f.has(k)) {
+    const v = optNum(s(f, k).replace(/[,\s₹]/g, ''));
+    if (v !== null && (v < 0 || v > 1e10 || (k === 'sanctioned_load_kva' && v === 0))) throw new Error('invalid number: check the bill, units and load');
+    fields[k] = v;
+  }
+  for (const k of TEXT_FIELDS) if (f.has(k)) fields[k] = s(f, k).slice(0, 200) || null;
+  for (const k of DATE_FIELDS) if (f.has(k)) fields[k] = optDate(s(f, k));
+  if (Object.keys(fields).length === 0) throw new Error('required details are missing');
+  return { orgId: reqUuid(f, 'org_id'), leadId: reqUuid(f, 'lead_id', 'lead not found'), fields };
 }

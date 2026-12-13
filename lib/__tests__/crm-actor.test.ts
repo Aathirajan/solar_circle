@@ -5,15 +5,20 @@ vi.mock('next/cache', () => ({ revalidatePath: vi.fn() }));
 vi.mock('../../lib/viewer', () => ({ getViewer: vi.fn() }));
 vi.mock('../../lib/supabase/admin', () => ({ db: vi.fn() }));
 vi.mock('../../lib/supabase/server', () => ({ authClient: vi.fn() }));
+vi.mock('../../lib/lead-access', () => ({ requireLeadAccess: vi.fn(async () => ({})) }));
+vi.mock('../../lib/workspace', () => ({ crmViewer: vi.fn() }));
 
 import { revalidatePath } from 'next/cache';
 import { getViewer } from '../../lib/viewer';
 import { db } from '../../lib/supabase/admin';
 import { authClient } from '../../lib/supabase/server';
+import { requireLeadAccess } from '../../lib/lead-access';
+import { crmViewer } from '../../lib/workspace';
 import {
   assignLead,
   convertLeadToProject,
   logActivity,
+  saveLead,
   saveOpportunity,
   setLeadStage,
 } from '../../app/crm/actions';
@@ -301,5 +306,30 @@ describe('stage parser gates (no DB involved)', () => {
       'a lost reason is required',
     );
     expect(rpc).not.toHaveBeenCalled();
+  });
+});
+
+describe('saving needs a seat on the lead, and a workspace rather than a company', () => {
+  it('refuses a lead the viewer may not see, before any RPC', async () => {
+    const { rpc } = stubDb({ memberRole: 'owner' });
+    vi.mocked(requireLeadAccess).mockRejectedValueOnce(new Error('not subscribed to this pincode'));
+    await expect(saveOpportunity(fd({ org_id: ORG, facility_lead_id: '42' }))).rejects.toThrow('not subscribed');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+
+  it('saveLead files the lead in the personal workspace, assigned to the caller', async () => {
+    const { rpcCalls } = stubDb({ memberRole: 'owner', rpcData: { opportunity_id: 'o1', created: true } });
+    vi.mocked(crmViewer).mockResolvedValue({
+      userId: SESSION, email: 'solo@example.in', isAdmin: false, orgId: ORG, orgName: null, personal: true, pincodes: new Set<string>(),
+    });
+    expect(await saveLead(42)).toEqual({ ok: true, created: true });
+    expect(rpcCalls[0].params).toMatchObject({ p_org_id: ORG, p_facility_lead_id: 42, p_assigned_to: SESSION });
+  });
+
+  it('saveLead reports failures as values, so the browser can show them', async () => {
+    vi.mocked(crmViewer).mockResolvedValue({
+      userId: null, email: null, isAdmin: false, orgId: null, orgName: null, pincodes: new Set<string>(),
+    });
+    expect(await saveLead(42)).toEqual({ ok: false, error: 'sign in first' });
   });
 });

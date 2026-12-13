@@ -1,16 +1,18 @@
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { lead as getLead, verifications, roofFootprint, apolloContacts } from '@/lib/data';
+import { pincode as getPin, lead as getLead, verifications, roofFootprint, apolloContacts, leadContacts } from '@/lib/data';
+import { OTHER_SITE_KM, kmBetween, tidyAddress } from '@/lib/territory';
 import { SQFT_PER_M2 } from '@/lib/footprint-geo';
 import { getViewer, canSeePincode } from '@/lib/viewer';
 import { num, inr, GRADE_COLOR } from '@/lib/format';
 import type { Metadata } from 'next';
 import { companyLinks, roofLinks } from '@/lib/verify-links';
 import { placeContact } from '@/lib/place-contact';
-import { phoneHref } from '@/lib/place-contact-pure';
+import { phoneHref, phoneKey, showPhone } from '@/lib/place-contact-pure';
 
 export const metadata: Metadata = { title: 'Lead detail · SolarCircle', robots: { index: false, follow: false } };
 import Satellite from '@/components/Satellite';
+import BusinessMap from '@/components/BusinessMap';
 
 const MAPS_EMBED = !!process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY;
 import PinMap from '@/components/PinMap';
@@ -28,22 +30,27 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const saved = (await searchParams).v;
   if (!Number.isInteger(id) || id < 0) notFound();
   const [l, v] = await Promise.all([getLead(id), getViewer()]);
-  if (!l) notFound();
-  const subscriber = canSeePincode(v, l.pincode);
-  if (!subscriber) return (
-    <StatusPage code="Locked · subscribers only" title="This lead is locked"
+  if (!l || !canSeePincode(v, l.pincode)) {
+    // Same answer for a lead that does not exist: a visitor cannot probe which ids are real or where they are.
+    if (v.isAdmin) notFound();
+    return (<StatusPage code="Locked · subscribers only" title="This lead is locked"
       body={v.userId
-        ? `Your account has no seat on pincode ${l.pincode} yet. Reserve the territory to unlock it.`
-        : 'Leads are visible to subscribed accounts only. Sign in, or reserve the territory.'}
+        ? 'Your account has no seat on the pincode this lead is in. Reserve a territory to unlock its leads.'
+        : 'Leads are visible to subscribed accounts only. Sign in, or reserve a territory.'}
       actions={v.userId
-        ? [{ href: `/p/${l.pincode}#reserve`, label: 'Reserve the territory', primary: true }]
-        : [{ href: '/login', label: 'Sign in', primary: true }, { href: `/p/${l.pincode}#reserve`, label: `Reserve ${l.pincode}` }]} />);
-  const [checks, fp, contact, apollo] = await Promise.all([
+        ? [{ href: '/#territories', label: 'See territories', primary: true }]
+        : [{ href: '/login', label: 'Sign in', primary: true }, { href: '/#territories', label: 'See territories' }]} />);
+  }
+  const [pin, checks, fp, contact, apollo, extra] = await Promise.all([
+    getPin(l.pincode),
     verifications(l.lead_id),
     l.roof_id != null ? roofFootprint(l.roof_id) : Promise.resolve(null),
     placeContact(l.place_id),
     apolloContacts(l.lead_id),
+    leadContacts(l.lead_id),
   ]);
+  const away = pin && kmBetween(pin, { lat: l.roof_lat, lng: l.roof_lng });
+  const address = l.address ? tidyAddress(l.address) : null;
   const title = l.enterprise_name || 'Name not on Udyam';
   const coLinks = companyLinks({ enterprise_name: l.enterprise_name, mca_cin: l.mca_cin, pincode: l.pincode, address: l.address });
   const hasRoof = l.roof_lat != null && l.roof_lng != null;
@@ -63,6 +70,11 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const closed = l.google_status === 'CLOSED_PERMANENTLY' ? 'Google Maps lists this business as permanently closed. Confirm before calling.'
     : l.google_status === 'CLOSED_TEMPORARILY' ? 'Google Maps lists this business as temporarily closed. Confirm before calling.' : null;
   const c = contact?.contact;
+  // Numbers already shown above (Google, Apollo) are not repeated.
+  const shown = new Set([c?.phone, apollo.company?.phone].filter((p): p is string => !!p).map(phoneKey));
+  const morePhones = extra.filter((x) => x.kind === 'phone' && !shown.has(phoneKey(x.value)));
+  const moreEmails = extra.filter((x) => x.kind === 'email');
+  const anyPhone = shown.size > 0 || morePhones.length > 0;
   return (
     <main className="wrap band lead-page">
       <p className="crumb"><Link href="/">Territories</Link> / <Link href={`/p/${l.pincode}`}>{l.pincode} · {l.corporation}</Link> / Lead</p>
@@ -72,11 +84,12 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         <div>
           <p className="eyebrow">{join(l.activity, l.industrial_estate || l.roof_zone) || 'Verified facility lead'}</p>
           <h1>{title}</h1>
-          {l.address && <p className="lede">{l.address}</p>}
+          {address && <p className="lede">{address}</p>}
           <div className="badges"><LeadBadges l={l} /></div>
         </div>
-        <div className="actions"><SaveOpportunityButton orgId={v.orgId} facilityLeadId={l.lead_id} assignedTo={v.userId} /></div>
+        <div className="actions">{v.userId && <Link className="btn primary small" href={`/leads/${l.lead_id}/proposal`}>Create proposal</Link>}<SaveOpportunityButton signedIn={!!v.userId} facilityLeadId={l.lead_id} /></div>
       </div>
+      {away != null && away > OTHER_SITE_KM && <p className="callout" role="note">The roof matched to this company is about {num(away)} km from {l.pincode}, so it is probably another of its sites. Confirm which site you are quoting for.</p>}
       {closed && <p className="callout" role="note">{closed}</p>}
 
       {/* 2. The numbers that decide whether to call */}
@@ -94,13 +107,25 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
           <dl className="kv">
             {c?.phone && <><dt>Phone</dt><dd><a className="phone" href={phoneHref(c.phoneIntl || c.phone)}>{c.phone}</a></dd></>}
             {c?.website && <><dt>Website</dt><dd><a href={c.website} target="_blank" rel="noopener noreferrer">{c.website.replace(/^https?:\/\//, '').replace(/\/$/, '')}</a></dd></>}
-            <dt>Address</dt><dd>{l.address || '–'}</dd>
-            {c ? <><dt>Google Maps</dt><dd><a href={c.mapsUrl} target="_blank" rel="noopener noreferrer">Open the business listing</a>{!contact?.live && ' (shows its phone number and opening hours)'}</dd></>
-              : <><dt>Phone</dt><dd>Not found on Google Maps. Try the company look-ups below.</dd></>}
+            <dt>Address</dt><dd>{address || '–'}</dd>
+            {c ? <><dt>Google Maps</dt><dd><a href={c.mapsUrl} target="_blank" rel="noopener noreferrer">Open the business listing</a>{!contact?.live && ' (check there for a phone number)'}</dd></>
+              : !anyPhone && <><dt>Phone</dt><dd>Not found yet. Try the company look-ups below.</dd></>}
           </dl>
-          {contact?.live && !c?.phone && <p className="note">This Google listing has no phone number.</p>}
+          {contact?.live && !c?.phone && !anyPhone && <p className="note">This Google listing has no phone number.</p>}
           {c && l.google_match && !l.google_match.startsWith('found') && <p className="note">The Google listing is a possible match only; confirm the name before calling.</p>}
           {contact?.live && <p className="note">Phone and website from Google Maps, fetched live. Not stored by SolarCircle.</p>}
+          {(morePhones.length > 0 || moreEmails.length > 0) && (<>
+            <h3 className="contact-sub">{shown.size ? 'More ways to reach them' : 'Phone and email'}</h3>
+            <ul className="people">
+              {[...morePhones, ...moreEmails].map((x) => (
+                <li key={x.id}>
+                  <a href={x.kind === 'phone' ? phoneHref(x.value) : `mailto:${x.value}`}><b>{x.kind === 'phone' ? showPhone(x.value, x.phone_type) : x.value}</b></a>
+                  <span className="note"> {x.phone_type ? `${x.phone_type === 'whatsapp' ? 'WhatsApp' : x.phone_type} · ` : ''}
+                    <a href={x.source_url} target="_blank" rel="noopener noreferrer">{x.source === 'website' ? 'company website' : 'business directory'}</a>
+                    {x.match === 'possible' && ' · possible match, confirm the name'}</span>
+                </li>))}
+            </ul>
+          </>)}
           {apollo.company && (<>
             <h3 className="contact-sub">Company on Apollo</h3>
             <dl className="kv">
@@ -132,13 +157,13 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         <aside className={next.tone === 'warn' ? 'callout' : 'panel'} aria-label="Suggested next step">
           <p className="eyebrow" style={{ color: next.tone === 'warn' ? 'var(--warn)' : undefined }}>Next step</p>
           <p style={{ margin: 0 }}>{next.text}</p>
-          {hasRoof && <p style={{ margin: '12px 0 0' }}><a href="#roof">See the roof ↓</a> · <a href="#verify">Record a roof check ↓</a></p>}
+          <p style={{ margin: '12px 0 0' }}>{hasRoof ? <><a href="#roof">See the roof ↓</a> · <a href="#verify">Record a roof check ↓</a></> : <a href="#roof">See the location ↓</a>}</p>
         </aside>
       </div>
 
       {/* 4. The roof */}
       <section id="roof" style={{ scrollMarginTop: 72 }}>
-        <div className="sec-h"><h2>Roof on satellite</h2>{fp?.geo && <span className="tag det">Outline detected</span>}</div>
+        <div className="sec-h"><h2>{hasRoof ? 'Roof on satellite' : 'Location'}</h2>{fp?.geo && <span className="tag det">Outline detected</span>}</div>
         {hasRoof ? (<>
           <div className={MAPS_EMBED ? 'two' : undefined}>
             <PinMap satellite height={440} maxZoom={18} label={`Satellite view of ${title}`}
@@ -151,7 +176,10 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
             Matched to this business {l.roof_how ? `by ${l.roof_how}` : 'by location'}{l.roof_distance_m != null ? `, ${l.roof_distance_m} m from its Google listing` : ''}; not confirmed with the owner.
             {(l.roof_shared_by || 0) > 1 ? ` ${l.roof_shared_by} listed businesses share this building; it may be multi-tenant.` : ''}
           </p>
-        </>) : <p className="callout">No roof over 10,000 sq ft is matched to this lead yet.</p>}
+        </>) : (<>
+          <p className="callout">No roof over 10,000 sq ft is matched to this lead yet.</p>
+          <BusinessMap placeId={c ? l.place_id : null} possible={!!l.google_match && !l.google_match.startsWith('found')} pincode={l.pincode} title={title} mapsUrl={c?.mapsUrl} />
+        </>)}
       </section>
 
       {/* 5. The facts behind it */}
@@ -207,7 +235,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         </section>)}
 
       {/* 7. Sources */}
-      {v.orgId && <p className="note" style={{ marginTop: 16 }}>Save to CRM keeps one opportunity per lead for your org; saving twice keeps the same record.</p>}
+      {v.userId && <p className="note" style={{ marginTop: 16 }}>Save to CRM keeps one record per lead; saving twice keeps the same record.</p>}
       <p className="note" style={{ marginTop: 16 }}>Company data from Udyam and the MCA company master (data.gov.in). Listing status from Google Maps. Building outline from Google Open Buildings (CC BY 4.0); estate names © OpenStreetMap contributors. Capacity and yearly energy are planning estimates, partly from the Google Solar API; confirm on site. {fp?.source?.attribution || ''}</p>
     </main>
   );

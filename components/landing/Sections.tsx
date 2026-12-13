@@ -19,7 +19,7 @@ export function PainCards() {
 }
 
 const STEPS: [string, string][] = [
-  ['Pick your pincode', 'Search or tap the map. Each one shows its leads, capacity and price.'],
+  ['Pick your pincode', 'Search or tap the map. Each one shows its lead count and rooftop capacity.'],
   ['Unlock verified rooftops', 'Name, address, roof size and capacity for every lead, as CSV or in the CRM.'],
   ['Call owners worth calling', 'Work open businesses with big roofs and track every follow-up and site visit.'],
 ];

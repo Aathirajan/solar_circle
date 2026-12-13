@@ -1,14 +1,18 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getViewer } from '../../../lib/viewer';
+import { crmViewer } from '../../../lib/workspace';
 import { authClient } from '../../../lib/supabase/server';
 import { CRM_STAGES, CRM_STAGE_LABEL } from '../../../lib/crm-stages';
 import { groupLeadsByStage, type S3Lead } from './helpers';
+import { crmName, type OppEmbed } from '../../../lib/crm-names';
+import { INTEREST, labelOf, oneSolar } from '../../../lib/crm-solar';
 
 export const dynamic = 'force-dynamic';
 
 type LeadRow = S3Lead & {
   owner_id: string | null;
+  opportunities: OppEmbed | null;
+  crm_solar: { interest: string | null; monthly_bill_inr: number | null } | null;
 };
 
 /** S3: org pipeline kanban. Reads go through the authenticated client so RLS
@@ -17,13 +21,13 @@ type LeadRow = S3Lead & {
  * the lead detail page via the `setLeadStage` server action only. `won` is
  * display-only: it is settable ONLY by project conversion, never offered. */
 export default async function PipelinePage() {
-  const v = await getViewer();
+  const v = await crmViewer();
   if (!v.userId) {
     return (
       <main className="wrap band">
         <h1>Pipeline</h1>
         <p>
-          <Link href="/login">Sign in</Link> to view your organization pipeline.
+          <Link href="/login">Sign in</Link> to view your pipeline.
         </p>
       </main>
     );
@@ -32,7 +36,7 @@ export default async function PipelinePage() {
     return (
       <main className="wrap band">
         <h1>Pipeline</h1>
-        <p className="note">Your account is not linked to an organization yet — ask your org admin to add you.</p>
+        <p className="note">Your CRM could not be opened just now. Reload the page; if it keeps happening, contact SolarCircle.</p>
       </main>
     );
   }
@@ -40,11 +44,11 @@ export default async function PipelinePage() {
   const userId = v.userId;
 
   return (
-    <main className="wrap band">
+    <main className="wrap band crm-page">
       <p className="crumb">
         <Link href="/crm">← CRM overview</Link> · <Link href="/crm/leads">Lead list</Link>
       </p>
-      <h1>Pipeline · {v.orgName || 'Your organization'}</h1>
+      <h1>Pipeline · {v.personal ? 'My workspace' : v.orgName || 'Your company'}</h1>
       <Suspense fallback={<BoardSkeleton />}>
         <PipelineBoard orgId={orgId} userId={userId} />
       </Suspense>
@@ -72,27 +76,22 @@ async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string 
   const client = await authClient();
   const { data, error } = await client
     .from('crm_leads')
-    .select('id, stage, owner_id, created_at')
+    .select('id, stage, owner_id, created_at, opportunities!opportunity_id(facility_lead_id, snapshot), crm_solar(interest, monthly_bill_inr)')
     .eq('org_id', orgId)
     .is('archived_at', null)
     .order('created_at', { ascending: false })
     .limit(500);
 
   if (error) {
-    return (
-      <p className="err" role="alert">
-        Pipeline is unavailable: {error.message} — the CRM tables or migrations may not be applied yet.
-        No data is shown rather than a partial board.
-      </p>
-    );
+    console.error(`CRM pipeline read failed: ${error.message}`);
+    return <p className="err" role="alert">Your pipeline could not be loaded. Reload the page to try again.</p>;
   }
 
-  const leads = ((data || []) as LeadRow[]).filter((l) => l && typeof l.id === 'string');
+  const leads = ((data || []) as unknown as LeadRow[]).filter((l) => l && typeof l.id === 'string');
   if (leads.length === 0) {
     return (
       <p className="note">
-        No active leads yet. Convert an opportunity to start the pipeline — converted leads appear here
-        grouped by stage.
+        No active leads yet. Press Start lead on a saved company in the CRM overview and it appears here.
       </p>
     );
   }
@@ -111,7 +110,7 @@ async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string 
               </h2>
               {stage === 'won' && (
                 <p className="note" style={{ margin: '0 0 8px' }}>
-                  Set only by project conversion — never moved here directly.
+                  Leads land here when you mark them as won.
                 </p>
               )}
               {cards.length === 0 ? (
@@ -121,7 +120,7 @@ async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string 
                   {cards.map((lead) => (
                     <li key={lead.id} className="panel" style={{ padding: 12 }}>
                       <Link href={`/crm/leads/${lead.id}`} className="strong">
-                        Lead {lead.id.slice(0, 8)}…
+                        {crmName(lead.opportunities, lead.id)}
                       </Link>
                       <span className="sub">
                         {lead.owner_id === userId
@@ -130,6 +129,8 @@ async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string 
                             ? 'assigned'
                             : 'unassigned'}
                       </span>
+                      {oneSolar(lead.crm_solar)?.interest && <span className="sub">{labelOf(INTEREST, oneSolar(lead.crm_solar)?.interest)}</span>}
+                      {oneSolar(lead.crm_solar)?.monthly_bill_inr != null && <span className="sub">₹{Number(oneSolar(lead.crm_solar)?.monthly_bill_inr).toLocaleString('en-IN')} bill a month</span>}
                     </li>
                   ))}
                 </ul>

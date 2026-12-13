@@ -12,7 +12,7 @@ export default function Satellite({ lat, lng, title }: { lat: number; lng: numbe
       ) : (
         <div className="sat-empty"><p>Open the satellite view in <a href={g} target="_blank" rel="noopener noreferrer">Google Maps</a> or <a href={b} target="_blank" rel="noopener noreferrer">Bing aerial</a>.</p></div>
       )}
-      <p className="note">Open the roof in <a href={g} target="_blank" rel="noopener noreferrer">Google Maps</a> or <a href={b} target="_blank" rel="noopener noreferrer">Bing aerial</a>. Live imagery; its capture date can differ from the dated record below.</p>
+      <p className="note">Open the roof in <a href={g} target="_blank" rel="noopener noreferrer">Google Maps</a> or <a href={b} target="_blank" rel="noopener noreferrer">Bing aerial</a>. Imagery dates vary, so recent changes may not show.</p>
     </div>
   );
 }

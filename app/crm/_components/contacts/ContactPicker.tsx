@@ -1,7 +1,8 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import { linkContact } from '../../actions';
+import { useSettle } from '@/lib/use-settle';
+import { linkContactForm } from '../../form-actions';
 
 export type ContactOption = {
   id: string;
@@ -32,6 +33,7 @@ export default function ContactPicker({
   currentContactId: string | null;
   canLink: boolean;
 }) {
+  const settle = useSettle();
   const [query, setQuery] = useState('');
   const [error, setError] = useState<string | null>(null);
   const [linked, setLinked] = useState(false);
@@ -46,7 +48,7 @@ export default function ContactPicker({
   }, [contacts, query]);
 
   if (!canLink) {
-    return <p className="note">Buyers may link contacts only to their assigned leads.</p>;
+    return <p className="note">This lead is assigned to someone else, so only they or an admin can change its contact.</p>;
   }
 
   async function onSubmit(formData: FormData) {
@@ -59,10 +61,10 @@ export default function ContactPicker({
     }
     setPending(true);
     try {
-      await linkContact(formData);
-      setLinked(true);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not link the contact.');
+      const r = await linkContactForm(formData);
+      if (r?.ok) { setLinked(true); settle(); } else setError(r?.message ?? 'try again');
+    } catch {
+      setError('no connection, try again');
     } finally {
       setPending(false);
     }
@@ -75,7 +77,7 @@ export default function ContactPicker({
       {currentContactId ? (
         <p className="note">Currently linked: {contacts.find((c) => c.id === currentContactId)?.display_name ?? 'a contact'}.</p>
       ) : (
-        <p className="note">No contact linked yet — linking one is required before the lead can reach qualified.</p>
+        <p className="note">No contact linked yet. Link one to move this lead to Qualified.</p>
       )}
       <p>
         <label htmlFor="cp-search">Search contacts</label>
@@ -105,7 +107,7 @@ export default function ContactPicker({
         </select>
       </p>
       {error ? (
-        <p className="note" role="alert">
+        <p className="err" role="alert">
           Could not link: {error}
         </p>
       ) : null}

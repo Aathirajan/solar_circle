@@ -1,29 +1,18 @@
 'use client';
 
 /**
- * S2 Save-to-CRM button (subscriber-only).
- *
- * Posts `facility_lead_id` + `org_id` to the existing `saveOpportunity`
- * server action (`app/crm/actions.ts`). Passes NO actor — the action resolves
- * the actor id from `getViewer()` itself. Renders nothing when there is no
- * org (anonymous visitors, platform admins, signed-in users without an org),
- * so callers only need the existing subscriber/`canSeePincode` gates on
- * their page. Shows the idempotent created/exists result and friendly
- * errors; never touches the database directly.
+ * Save-to-CRM button, shown to anyone signed in who can see the lead. Sends only
+ * the facility lead id: the server works out who is asking and which workspace
+ * (company or personal) it goes into.
  */
 import { useState } from 'react';
-import { saveOpportunity } from '../../actions';
+import Link from 'next/link';
+import { saveLead } from '../../actions';
 
 type Props = {
-  /** Org the opportunity is saved into. Null hides the button. */
-  orgId: string | null;
+  signedIn: boolean;
   /** Global facility lead id (msme_leads.lead_id), NOT a CRM row id. */
   facilityLeadId: number;
-  /**
-   * Who the new opportunity is assigned to. Pages pass the viewer's own id
-   * so buyer self-assign works; owner/admin may assign anyone (RPC-enforced).
-   */
-  assignedTo?: string | null;
 };
 
 type Status =
@@ -32,36 +21,23 @@ type Status =
   | { kind: 'saved'; created: boolean }
   | { kind: 'error'; message: string };
 
-function friendlyMessage(e: unknown): string {
-  const raw = e instanceof Error ? e.message : 'save failed';
-  return `Couldn't save to CRM: ${raw}`;
-}
-
-export default function SaveOpportunityButton({ orgId, facilityLeadId, assignedTo }: Props) {
+export default function SaveOpportunityButton({ signedIn, facilityLeadId }: Props) {
   const [status, setStatus] = useState<Status>({ kind: 'idle' });
 
-  if (!orgId) return null;
+  if (!signedIn) return null;
 
   const saving = status.kind === 'saving';
 
   async function onSave() {
     setStatus({ kind: 'saving' });
-    const f = new FormData();
-    f.set('org_id', orgId as string);
-    f.set('facility_lead_id', String(facilityLeadId));
-    if (assignedTo) f.set('assigned_to', assignedTo);
-    try {
-      const r = (await saveOpportunity(f)) as { ok: boolean; opportunity_id: string; created: boolean };
-      setStatus({ kind: 'saved', created: r.created });
-    } catch (e) {
-      setStatus({ kind: 'error', message: friendlyMessage(e) });
-    }
+    const r = await saveLead(facilityLeadId).catch(() => ({ ok: false as const, error: 'no connection, try again' }));
+    setStatus(r.ok ? { kind: 'saved', created: r.created } : { kind: 'error', message: `Couldn't save to CRM: ${r.error}` });
   }
 
   if (status.kind === 'saved') {
     return (
       <span className="note" role="status">
-        {status.created ? 'Saved to CRM.' : 'Already in your CRM.'}
+        {status.created ? 'Saved. ' : 'Already in your CRM. '}<Link href="/crm">Open CRM</Link>
       </span>
     );
   }

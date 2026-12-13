@@ -8,15 +8,17 @@ Live: **https://solar-circle.vercel.app** (the project URL; `lib/site.ts` uses i
 
 | Route | Who | What |
 |---|---|---|
-| `/` | everyone | Territory map of all 385 pincodes (MapLibre, sized by verified rooftop kWp, coloured by tier) and a filterable list with city-bundle pricing |
-| `/p/[pincode]` | everyone | Pincode pack: prices, metrics, map of every roof over 10,000 sq ft plus lead roofs, lead table (three preview leads, the rest locked), reservation form |
+| `/` | everyone | Territory map of all 385 pincodes (MapLibre, sized by verified rooftop kWp, coloured by tier), a filterable list and a masked sample lead |
+| `/p/[pincode]` | everyone | Pincode pack: metrics, map of every roof over 10,000 sq ft, reservation form. No lead rows |
 | `/p/[pincode]` | subscribers, admins | Every verified lead in the pincode, all on the map, CSV download |
-| `/leads/[id]` | preview leads, subscribers | Lead detail: satellite view of the roof, location map, MCA, Google listing check, Google Solar figures, satellite review, imagery records with dates |
+| `/leads/[id]` | subscribers | Lead detail: satellite view of the roof, location map, MCA, Google listing check, Google Solar figures, satellite review, imagery records with dates |
+| `/leads/[id]/proposal` | subscribers | Co-branded proposal for one lead, saved per workspace, printed to PDF |
+| `/crm/*` | signed in | Saved companies, pipeline, contacts, follow-ups, activity, brand kit |
 | `/login` | everyone | Email sign-in link (Supabase Auth) |
 | `/account` | signed in | The company's seats and CSV downloads |
 | `/admin` | admins | Reservation requests, companies, linking people, granting/ending seats, revenue, pipeline runs, Google free-tier usage |
 
-All data is read on the server with the Supabase secret key; the browser never gets it. Tables keep row level security on with no policies, so the publishable key can only be used for sign-in.
+All data is read on the server with the Supabase secret key; the browser never gets it. Tables keep row level security on; only the account, CRM and proposal tables have policies, so a signed-in person can read their own workspace and nothing else.
 
 ## Setup
 
@@ -28,7 +30,8 @@ npm run dev                   # http://localhost:3000
 
 ### Supabase settings (dashboard)
 - **Authentication → URL Configuration**: set *Site URL* to `https://solar-circle.vercel.app` and add `https://solar-circle.vercel.app/auth/callback` (plus `http://localhost:3000/auth/callback` for local dev) to *Redirect URLs*.
-- Emails sent by Supabase's built-in mailer are rate-limited; add your own SMTP under **Authentication → Emails** before inviting buyers.
+- **Check this first if sign-in links open the wrong site**: when the callback is missing from *Redirect URLs*, Supabase ignores it and sends people to *Site URL*.
+- Supabase's built-in mailer is for testing only and is heavily rate-limited; add your own SMTP under **Authentication → Emails** before inviting buyers.
 
 ### Satellite view on lead pages
 Create a separate Google key with only **Maps Embed API** enabled (free, no usage cap) and restrict it to your site's domain (HTTP referrers). Put it in `NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY`. Without it, lead pages show Google Maps / Bing links instead.

@@ -9,6 +9,7 @@ const TABS = [
   ['/crm/contacts', 'Contacts'],
   ['/crm/tasks', 'Tasks'],
   ['/crm/activities', 'Activity'],
+  ['/crm/brand', 'Brand kit'],
 ] as const;
 
 /** CRM section bar. Navigation only: every page still gates and loads its own data. */

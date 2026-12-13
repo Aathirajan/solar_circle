@@ -53,7 +53,7 @@ export default async function Home() {
 
       <section id="territories" className="band anchor"><div className="wrap">
         <div className="sec-intro"><p className="eyebrow">Territories</p><h2>Where are your next projects?</h2>
-          <p>Every circle is a pincode: the bigger the circle, the more verified rooftop capacity inside. Pick one to see its leads and price.</p></div>
+          <p>Every circle is a pincode: the bigger the circle, the more verified rooftop capacity inside. Pick one to see what is inside.</p></div>
         <Explorer rows={rows} />
       </div></section>
 

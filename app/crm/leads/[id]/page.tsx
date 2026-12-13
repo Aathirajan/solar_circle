@@ -1,5 +1,5 @@
 import Link from 'next/link';
-import { getViewer } from '../../../../lib/viewer';
+import { crmViewer } from '../../../../lib/workspace';
 import { authClient } from '../../../../lib/supabase/server';
 import { getOrgMembership } from '../../../../lib/authz';
 import { isUuid } from '../../../../lib/authz-pure';
@@ -7,11 +7,27 @@ import {
   CRM_STAGE_LABEL,
   allowedStageTargets,
   buyerStageAllowed,
+  crmStageIndex,
   isCrmStage,
   stageFieldGate,
 } from '../../../../lib/crm-stages';
-import { convertOpportunity, setLeadStage } from '../../actions';
-import ConfirmButton from '../../../../components/ConfirmButton';
+import ActionForm from '@/components/ActionForm';
+import { followupDoneForm, stageForm } from '../../form-actions';
+import { crmName, facilityId, type OppEmbed } from '../../../../lib/crm-names';
+import ContactPicker, { type ContactOption } from '../../_components/contacts/ContactPicker';
+import CreateContactForm from '../../_components/contacts/CreateContactForm';
+import AssignLeadForm from '../../_components/activity/AssignLeadForm';
+import LogActivityForm from '../../_components/activity/LogActivityForm';
+import { activityBody, activityLabel } from '../../_components/activity/ActivityTimeline';
+import DealForm from '../../_components/deal/DealForm';
+import LogCallForm from '../../_components/solar/LogCallForm';
+import { SolarDetailsForm, StepsForm } from '../../_components/solar/SolarForms';
+import CallNumbers from '../../_components/solar/CallNumbers';
+import { CALL_OUTCOME, INTEREST, labelOf, nextStep, oneSolar, sizeHint, summarizeCalls, type CrmSolar } from '../../../../lib/crm-solar';
+import { DEFAULT_YIELD } from '../../../../lib/proposal-pure';
+import { savedBrandKit } from '../../../../lib/proposal';
+import { lead as getFacility } from '../../../../lib/data';
+import { canSeePincode } from '../../../../lib/viewer';
 import ConvertToProjectButton from '../../_components/convert/ConvertToProjectButton';
 
 export const dynamic = 'force-dynamic';
@@ -26,13 +42,15 @@ type Lead = {
   lost_reason: string | null;
   expected_value_inr: number | null;
   expected_close_on: string | null;
-  next_follow_up_at: string | null;
+  opportunities: OppEmbed | null;
+  crm_solar: CrmSolar | CrmSolar[] | null;
   created_at: string | null;
 };
 
 type Activity = {
   id: string;
   type: string;
+  outcome: string | null;
   body: string;
   occurred_at: string | null;
   due_at: string | null;
@@ -42,12 +60,10 @@ type Activity = {
 
 /** S3: lead detail. Header from an authenticated read, timeline from
  * `crm_activities` via the authenticated client, stage moves through the
- * `setLeadStage` server action only, and opportunity conversion through the
- * `convertOpportunity` server action with the deterministic idempotency key
- * `lead-for:<opportunityId>`. `won` is never offered (only via conversion);
+ * `setLeadStage` server action only. `won` is never offered (only via conversion);
  * `lost` requires a reason and owner/admin (mirrors action validation). */
 export default async function LeadDetailPage({ params }: { params: Promise<{ id: string }> }) {
-  const v = await getViewer();
+  const v = await crmViewer();
   if (!v.userId) {
     return (
       <main className="wrap band">
@@ -62,7 +78,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
     return (
       <main className="wrap band">
         <h1>Lead</h1>
-        <p className="note">Your account is not linked to an organization yet — ask your org admin to add you.</p>
+        <p className="note">Your CRM could not be opened just now. Reload the page; if it keeps happening, contact SolarCircle.</p>
       </main>
     );
   }
@@ -76,7 +92,7 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           <Link href="/crm/leads">← Leads</Link>
         </p>
         <h1>Lead</h1>
-        <p className="note">Lead not found in this organization.</p>
+        <p className="note">Lead not found in your CRM.</p>
       </main>
     );
   }
@@ -96,11 +112,11 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
   const isManager = role === 'owner' || role === 'admin';
 
   const client = await authClient();
-  const [{ data: leadData, error: leadErr }, { data: activityData, error: activityErr }] = await Promise.all([
+  const [{ data: leadData, error: leadErr }, { data: activityData, error: activityErr }, { data: contactData }] = await Promise.all([
     client
       .from('crm_leads')
       .select(
-        'id, org_id, stage, owner_id, contact_id, opportunity_id, lost_reason, expected_value_inr, expected_close_on, next_follow_up_at, created_at',
+        'id, org_id, stage, owner_id, contact_id, opportunity_id, lost_reason, expected_value_inr, expected_close_on, created_at, opportunities!opportunity_id(facility_lead_id, snapshot), crm_solar(*)',
       )
       .eq('id', id)
       .eq('org_id', orgId)
@@ -108,15 +124,23 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       .maybeSingle(),
     client
       .from('crm_activities')
-      .select('id, type, body, occurred_at, due_at, done_at, created_at')
+      .select('id, type, outcome, body, occurred_at, due_at, done_at, created_at')
       .eq('org_id', orgId)
       .eq('lead_id', id)
       .is('archived_at', null)
       .order('occurred_at', { ascending: false })
       .limit(100),
+    client
+      .from('contacts')
+      .select('id, display_name, phone, email, company_name')
+      .eq('org_id', orgId)
+      .is('archived_at', null)
+      .order('display_name')
+      .limit(500),
   ]);
 
   if (leadErr) {
+    console.error(`CRM lead read failed: ${leadErr.message}`);
     return (
       <main className="wrap band">
         <p className="crumb">
@@ -124,12 +148,12 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
         </p>
         <h1>Lead</h1>
         <p className="err" role="alert">
-          Lead is unavailable: {leadErr.message} — no data is shown rather than a partial record.
+          This lead could not be loaded. Reload the page to try again.
         </p>
       </main>
     );
   }
-  const lead = leadData as Lead | null;
+  const lead = leadData as unknown as Lead | null;
   if (!lead) {
     return (
       <main className="wrap band">
@@ -137,20 +161,9 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           <Link href="/crm/leads">← Leads</Link>
         </p>
         <h1>Lead</h1>
-        <p className="note">Lead not found in this organization.</p>
+        <p className="note">Lead not found in your CRM.</p>
       </main>
     );
-  }
-
-  // Form-compatible wrappers: the shared actions return result objects, while
-  // the `action` prop requires `void | Promise<void>`.
-  async function moveStage(formData: FormData): Promise<void> {
-    'use server';
-    await setLeadStage(formData);
-  }
-  async function convertOpp(formData: FormData): Promise<void> {
-    'use server';
-    await convertOpportunity(formData);
   }
 
   const activities = ((activityData || []) as Activity[]).filter((a) => a && typeof a.id === 'string');
@@ -163,6 +176,20 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
     .eq('lead_id', lead.id)
     .is('archived_at', null)
     .limit(1);
+  const contacts = (contactData || []) as ContactOption[];
+  const facility = facilityId(lead.opportunities);
+  const nextDue = activities
+    .filter((a) => a.type === 'followup' && !a.done_at && a.due_at)
+    .map((a) => a.due_at as string)
+    .sort()[0];
+  const solar = oneSolar(lead.crm_solar);
+  const calls = summarizeCalls(activities.filter((a) => a.type === 'call').map((a) => ({ ...a, lead_id: lead.id }))).get(lead.id);
+  const contact = contacts.find((c) => c.id === lead.contact_id);
+  // Roof capacity is lead data: only for viewers with that pincode. The size hint also works without it.
+  const [kit, roof] = await Promise.all([savedBrandKit(orgId).catch(() => null), facility != null ? getFacility(facility) : null]);
+  const size = sizeHint({ bill: solar?.monthly_bill_inr ?? null, units: solar?.monthly_units ?? null, tariff: Number(kit?.tariff) || null,
+    loadKva: solar?.sanctioned_load_kva ?? null, roofKwp: roof && canSeePincode(v, roof.pincode) ? Number(roof.planning_kwp) || null : null, yieldKwh: Number(kit?.yield_kwh) || DEFAULT_YIELD });
+  const day = (d: string) => new Date(d).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short' });
   const hasActiveProject = !!projectData && projectData.length > 0;
 
   // Stage options mirror the action/RPC validation: `won` is never offered
@@ -183,29 +210,61 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
     // disabled for a missing reason here; the action enforces it.
     gate: s === 'lost' ? null : stageFieldGate(s, gateCtx),
   }));
-  const unmetGates = options.filter((o) => o.gate).map((o) => `${o.stage}: ${o.gate}`);
+  // Offer the next step forward, not the first stage in the list: that one would move the lead back.
+  const nextStage = (options.find((o) => !o.gate && crmStageIndex(o.stage) > crmStageIndex(lead.stage) && o.stage !== 'lost') ?? options.find((o) => !o.gate) ?? options[0])?.stage;
+  const unmetGates = options.filter((o) => o.gate).map((o) => `${CRM_STAGE_LABEL[o.stage]}: ${o.gate}`);
   const canMove = isManager || lead.owner_id === userId;
 
   return (
-    <main className="wrap band">
+    <main className="wrap band crm-page">
       <p className="crumb">
         <Link href="/crm/leads">← Leads</Link> · <Link href="/crm/pipeline">Pipeline</Link>
       </p>
       <h1>
-        Lead {lead.id.slice(0, 8)}…{' '}
+        {crmName(lead.opportunities, lead.id)}{' '}
         <span className="badge">{isCrmStage(lead.stage) ? CRM_STAGE_LABEL[lead.stage] : lead.stage}</span>
       </h1>
+      {facility != null && <p className="toolbar">
+        <Link className="btn primary" href={`/leads/${facility}/proposal`}>Create proposal</Link>
+        <Link className="btn" href={`/leads/${facility}`}>Roof and company details</Link>
+      </p>}
+      <aside className="panel" aria-label="Next step"><p className="eyebrow">Next step</p><p style={{ margin: 0 }}>{nextStep({ stage: lead.stage, calls, solar, hasContact: !!lead.contact_id })}</p></aside>
+      <div className="metrics">
+        <div><b>{calls ? calls.count : 'Not called'}</b><span>{calls ? `call${calls.count === 1 ? '' : 's'}, last ${calls.lastAt ? day(calls.lastAt) : ''}: ${(labelOf(CALL_OUTCOME, calls.lastOutcome) ?? 'logged').toLowerCase()}` : 'no call recorded yet'}</span></div>
+        <div><b>{labelOf(INTEREST, solar?.interest) ?? '–'}</b><span>interest</span></div>
+        <div><b>{solar?.monthly_bill_inr != null ? `₹${Number(solar.monthly_bill_inr).toLocaleString('en-IN')}` : '–'}</b><span>electricity bill a month</span></div>
+        <div><b>{nextDue ? day(nextDue) : '–'}</b><span>next follow-up</span></div>
+      </div>
+
+      <div className="two">
+        <section className="panel"><h2>Call them</h2>
+          <CallNumbers viewer={v} facility={facility} contact={contact} />
+          {canMove ? <div style={{ marginTop: 16 }}><LogCallForm orgId={orgId} leadId={lead.id} interest={solar?.interest ?? null} /></div>
+            : <p className="note">This lead is assigned to someone else, so only they or an admin can record calls.</p>}
+        </section>
+        <section className="panel"><h2>Electricity, site and decision</h2>
+          {size && <p className="note"><b>About {size.kwp.toLocaleString('en-IN')} kWp</b> would suit them, limited by {size.limit === 'usage' ? 'what they use' : size.limit === 'roof' ? 'the roof' : 'the sanctioned load'} (about {size.units.toLocaleString('en-IN')} units a month). Estimate; confirm on site.</p>}
+          {!size && solar?.monthly_bill_inr != null && <p className="note">Add the units, or set your tariff in the <Link href="/crm/brand">brand kit</Link>, to get a suggested system size.</p>}
+          {canMove ? <SolarDetailsForm key={solar?.interest ?? 'none'} orgId={orgId} leadId={lead.id} solar={solar} /> : <p className="note">Only the person assigned or an admin can edit these details.</p>}
+        </section>
+      </div>
+
+      {canMove && <><h2>{lead.stage === 'won' ? 'Steps to commissioning' : 'Sales steps'}</h2>
+        <section className="panel"><p className="note" style={{ marginTop: 0 }}>Enter the date each step was done.{lead.stage !== 'won' && ' Approval, installation and commissioning steps appear once the lead is won.'}</p>
+          <StepsForm orgId={orgId} leadId={lead.id} solar={solar} won={lead.stage === 'won'} /></section></>}
+
+      <h2>Summary</h2>
       <dl className="kv panel">
         <dt>Owner</dt>
         <dd>{lead.owner_id === userId ? 'you' : lead.owner_id ? 'assigned' : 'unassigned'}</dd>
         <dt>Contact</dt>
-        <dd>{lead.contact_id ?? '— required before qualification'}</dd>
+        <dd>{lead.contact_id ? contact?.display_name ?? 'Linked' : 'None yet; needed before Qualified'}</dd>
         <dt>Expected value</dt>
         <dd>{lead.expected_value_inr != null ? `₹${Number(lead.expected_value_inr).toLocaleString('en-IN')}` : '—'}</dd>
         <dt>Expected close</dt>
-        <dd>{lead.expected_close_on ?? '—'}</dd>
+        <dd>{lead.expected_close_on ? new Date(lead.expected_close_on).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—'}</dd>
         <dt>Next follow-up</dt>
-        <dd>{lead.next_follow_up_at ?? '—'}</dd>
+        <dd>{nextDue ? new Date(nextDue).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</dd>
         {lead.stage === 'lost' && (
           <>
             <dt>Lost reason</dt>
@@ -216,18 +275,18 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
 
       <h2>Move stage</h2>
       {!canMove ? (
-        <p className="note">This lead is assigned to someone else — buyers may only move their assigned leads.</p>
+        <p className="note">This lead is assigned to someone else, so only they or an admin can move it.</p>
       ) : options.length === 0 ? (
         <p className="note">
-          No stage moves available{lead.stage === 'won' ? ' — won is terminal.' : ' for your role on this lead.'}
+          No stage moves available{lead.stage === 'won' ? '. This lead is won.' : ' for your role on this lead.'}
         </p>
       ) : (
-        <form action={moveStage} className="stack">
+        <ActionForm action={stageForm} className="stack">
           <input type="hidden" name="org_id" value={orgId} />
           <input type="hidden" name="lead_id" value={lead.id} />
           <label>
             New stage
-            <select name="stage" defaultValue={options[0].stage}>
+            <select name="stage" key={lead.stage} defaultValue={nextStage}>
               {options.map((o) => (
                 <option key={o.stage} value={o.stage} disabled={o.gate !== null} title={o.gate ?? undefined}>
                   {CRM_STAGE_LABEL[o.stage]}
@@ -242,54 +301,54 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
               <input name="lost_reason" maxLength={2000} placeholder="Why was this lead lost?" />
             </label>
           )}
-          {unmetGates.length > 0 && <p className="note">Blocked by missing requirements: {unmetGates.join('; ')}.</p>}
+          {unmetGates.length > 0 && <p className="note">Still needed: {unmetGates.join('; ')}.</p>}
           <div>
             <button type="submit" className="btn primary">
               Move stage
             </button>
           </div>
-        </form>
+        </ActionForm>
       )}
 
-      <h2>Convert linked opportunity</h2>
-      {!lead.opportunity_id ? (
-        <p className="note">No linked opportunity on this lead — nothing to convert.</p>
-      ) : !isManager ? (
-        <p className="note">Only owners or admins convert opportunities.</p>
-      ) : (
-        <form action={convertOpp} className="stack">
-          <input type="hidden" name="org_id" value={orgId} />
-          <input type="hidden" name="opportunity_id" value={lead.opportunity_id} />
-          <input type="hidden" name="idempotency_key" value={`lead-for:${lead.opportunity_id}`} />
-          <p className="note">
-            Converts opportunity {lead.opportunity_id.slice(0, 8)}… (idempotency key{' '}
-            <code>lead-for:{lead.opportunity_id}</code> — safe to retry).
-          </p>
-          <div>
-            <ConfirmButton label="Convert opportunity" message="Confirm convert" />
-          </div>
-        </form>
-      )}
+      <h2>Contact</h2>
+      <ContactPicker orgId={orgId} leadId={lead.id} contacts={contacts} currentContactId={lead.contact_id} canLink={canMove} />
+      {isManager && <details><summary>Add a new contact</summary><CreateContactForm orgId={orgId} canCreate /></details>}
 
-      <ConvertToProjectButton leadId={lead.id} orgId={orgId} hasActiveProject={hasActiveProject} />
+      {canMove && lead.stage !== 'won' && <>
+        <h2>Deal</h2>
+        <p className="note">The Proposal stage needs both of these.</p>
+        <DealForm orgId={orgId} leadId={lead.id} value={lead.expected_value_inr} closeOn={lead.expected_close_on} />
+      </>}
+
+      {isManager && !v.personal && <><h2>Owner</h2><AssignLeadForm orgId={orgId} leadId={lead.id} currentOwnerId={lead.owner_id} /></>}
+
+      {isManager && lead.stage !== 'won' && <><h2>Win this lead</h2>
+        {lead.stage === 'negotiation'
+          ? <ConvertToProjectButton leadId={lead.id} orgId={orgId} hasActiveProject={hasActiveProject} />
+          : <p className="note">Move the lead to Negotiation first; then you can mark it as won.</p>}</>}
+
+      {canMove && <><h2>Log a visit, message or note</h2><LogActivityForm orgId={orgId} leadId={lead.id} /></>}
 
       <h2>Timeline ({activities.length})</h2>
       {activityErr ? (
         <p className="err" role="alert">
-          Timeline is unavailable: {activityErr.message}
+          The timeline could not be loaded. Reload the page to try again.
         </p>
       ) : activities.length === 0 ? (
-        <p className="note">No activity yet — notes, calls, visits, and stage changes will appear here.</p>
+        <p className="note">No activity yet — calls, visits, notes and stage changes will appear here.</p>
       ) : (
         <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
           {activities.map((a) => (
             <li key={a.id} className="panel" style={{ padding: 12 }}>
-              <span className="badge">{a.type}</span>
+              <span className="badge">{activityLabel(a.type)}{a.outcome ? `: ${(labelOf(CALL_OUTCOME, a.outcome) ?? '').toLowerCase()}` : ''}</span>
               <span className="note">
-                {a.occurred_at ? new Date(a.occurred_at).toLocaleString() : ''}
-                {a.due_at ? ` · due ${new Date(a.due_at).toLocaleString()}` : ''}
+                {a.occurred_at ? new Date(a.occurred_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''}
+                {a.due_at ? ` · due ${new Date(a.due_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
               </span>
-              <span className="strong">{a.body}</span>
+              <span className="strong">{activityBody(a.body)}</span>
+              {a.type === 'followup' && (a.done_at ? <span className="note"> Done</span> : canMove && (
+                <ActionForm action={followupDoneForm}><input type="hidden" name="org_id" value={orgId} /><input type="hidden" name="activity_id" value={a.id} />
+                  <button className="btn small">Mark done</button></ActionForm>))}
             </li>
           ))}
         </ul>

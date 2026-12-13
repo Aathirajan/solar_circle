@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
 import { getViewer } from '@/lib/viewer';
+import ActionForm from '@/components/ActionForm';
 import { createMyOrg } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -11,13 +12,13 @@ export default async function Onboarding() {
   const v = await getViewer();
   if (!v.userId) redirect('/login');
   if (v.isAdmin) redirect('/admin');
-  if (v.orgId) redirect('/account');
+  if (v.orgId && !v.personal) redirect('/account');
   return (
     <main className="wrap band narrow">
       <p className="crumb"><Link href="/account">← Back</Link></p>
       <h1>Set up your company</h1>
       <p className="lede" style={{ margin: '8px 0 20px' }}>One profile is enough to get started. You can reserve territory and invite teammates right after.</p>
-      <form action={createMyOrg} className="stack">
+      <ActionForm action={createMyOrg} className="stack">
         <label htmlFor="name">Company name</label>
         <input id="name" name="name" required maxLength={200} autoComplete="organization" placeholder="Sunpeak Solar Pvt Ltd" />
         <label htmlFor="phone">Phone (optional)</label>
@@ -25,7 +26,7 @@ export default async function Onboarding() {
         <label htmlFor="gstin">GSTIN (optional)</label>
         <input id="gstin" name="gstin" maxLength={15} inputMode="text" placeholder="33ABCDE1234F1Z5" />
         <button className="btn primary" type="submit">Create workspace</button>
-      </form>
+      </ActionForm>
       <p className="note">You become the workspace owner. Owners can invite teammates and manage seats.</p>
     </main>
   );

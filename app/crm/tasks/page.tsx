@@ -1,8 +1,10 @@
 import Link from 'next/link';
 import { Suspense } from 'react';
-import { getViewer } from '../../../lib/viewer';
+import { crmViewer } from '../../../lib/workspace';
 import { authClient } from '../../../lib/supabase/server';
-import ActivityTimeline, { type TimelineActivity } from '../_components/activity/ActivityTimeline';
+import ActionForm from '@/components/ActionForm';
+import { followupDoneForm } from '../form-actions';
+import { type TimelineActivity } from '../_components/activity/ActivityTimeline';
 import { bucketFollowup } from '../_components/activity/followups';
 
 export const dynamic = 'force-dynamic';
@@ -33,12 +35,8 @@ async function FollowupList({ orgId }: { orgId: string }) {
     .limit(200);
 
   if (error) {
-    return (
-      <p className="err">
-        Follow-ups are unavailable: {error.message} — the CRM tables or migrations may not be
-        applied yet. No data is shown rather than a partial list.
-      </p>
-    );
+    console.error(`CRM follow-ups read failed: ${error.message}`);
+    return <p className="err" role="alert">Your follow-ups could not be loaded. Reload the page to try again.</p>;
   }
 
   const rows = ((data || []) as FollowupRow[]).filter((r) => r && typeof r.id === 'string');
@@ -65,13 +63,13 @@ async function FollowupList({ orgId }: { orgId: string }) {
             <tr>
               <th>Due</th>
               <th>What</th>
-              <th>Parent</th>
+              <th>Lead</th><th></th>
             </tr>
           </thead>
           <tbody>
             {rows.map((r) => {
               const bucket = bucketFollowup(r.due_at);
-              const due = r.due_at ? new Date(r.due_at).toLocaleDateString('en-IN') : 'no date';
+              const due = r.due_at ? new Date(r.due_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : 'no date';
               return (
                 <tr key={r.id}>
                   <td data-l="Due">
@@ -79,31 +77,30 @@ async function FollowupList({ orgId }: { orgId: string }) {
                     {bucket === 'due-today' ? <span className="badge prime">today</span> : null}
                   </td>
                   <td data-l="What">{r.body || 'Follow-up'}</td>
-                  <td data-l="Parent">
-                    {r.lead_id ? `lead ${r.lead_id.slice(0, 8)}` : ''}
-                    {r.opportunity_id ? `opp ${r.opportunity_id.slice(0, 8)}` : ''}
+                  <td data-l="Lead">
+                    {r.lead_id ? <Link href={`/crm/leads/${r.lead_id}`}>Open lead</Link> : '—'}
                   </td>
+                  <td><ActionForm action={followupDoneForm}><input type="hidden" name="org_id" value={orgId} /><input type="hidden" name="activity_id" value={r.id} />
+                    <button className="btn small">Mark done</button></ActionForm></td>
                 </tr>
               );
             })}
           </tbody>
         </table>
       </div>
-      <h2>Timeline view</h2>
-      <ActivityTimeline items={rows} />
     </>
   );
 }
 
 /** S4 tasks: open follow-ups org-wide via the authenticated client (RLS-enforced). */
 export default async function TasksPage() {
-  const v = await getViewer();
+  const v = await crmViewer();
   if (!v.userId) {
     return (
       <main className="wrap band">
         <h1>Follow-ups</h1>
         <p>
-          <Link href="/login">Sign in</Link> to view your organization follow-ups.
+          <Link href="/login">Sign in</Link> to view your follow-ups.
         </p>
       </main>
     );
@@ -112,17 +109,17 @@ export default async function TasksPage() {
     return (
       <main className="wrap band">
         <h1>Follow-ups</h1>
-        <p className="note">Your account is not linked to an organization yet — ask your org admin to add you.</p>
+        <p className="note">Your CRM could not be opened just now. Reload the page; if it keeps happening, contact SolarCircle.</p>
       </main>
     );
   }
 
   return (
-    <main className="wrap band">
+    <main className="wrap band crm-page">
       <p className="crumb">
         <Link href="/crm">← Pipeline</Link> · <Link href="/crm/activities">All activity</Link>
       </p>
-      <h1>Open follow-ups · {v.orgName || 'Your organization'}</h1>
+      <h1>Open follow-ups · {v.personal ? 'My workspace' : v.orgName || 'Your company'}</h1>
       <Suspense fallback={<LoadingTasks />}>
         <FollowupList orgId={v.orgId} />
       </Suspense>

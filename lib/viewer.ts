@@ -10,6 +10,8 @@ export type Viewer = {
   isAdmin: boolean;
   orgId: string | null;
   orgName: string | null;
+  /** True when orgId is the person's own private workspace, not a company (supabase/sql/11b). */
+  personal?: boolean;
   pincodes: Set<string>;
 };
 
@@ -104,11 +106,24 @@ export const getViewer = cache(async (): Promise<Viewer> => {
 
     const pincodes = new Set<string>();
 
-    if (m!.org_id) {
+    // No company: fall back to their personal workspace, if they have opened the CRM before.
+    // A missing column (11b not applied) reads as "none", so this can never break the page.
+    let personalOrg: { id: string; name: string } | null = null;
+    if (!m!.org_id) {
+      const { data } = await db()
+        .from('organizations')
+        .select('id, name')
+        .eq('personal_user_id', user.id)
+        .maybeSingle();
+      personalOrg = (data as { id: string; name: string } | null) ?? null;
+    }
+    const orgId = m!.org_id ?? personalOrg?.id ?? null;
+
+    if (orgId) {
       const { data: subs } = await db()
         .from('subscriptions')
         .select('pincode')
-        .eq('org_id', m!.org_id)
+        .eq('org_id', orgId)
         .eq('status', 'active');
 
       subs?.forEach((s) => pincodes.add(s.pincode));
@@ -124,8 +139,9 @@ export const getViewer = cache(async (): Promise<Viewer> => {
       userId: user.id,
       email,
       isAdmin,
-      orgId: m!.org_id,
-      orgName: org?.name ?? null,
+      orgId,
+      orgName: org?.name ?? personalOrg?.name ?? null,
+      personal: !!personalOrg,
       pincodes,
     };
   } catch (e) {
