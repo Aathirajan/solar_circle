@@ -1,34 +1,29 @@
 import BrandIcon from '../BrandIcon';
 
-const PAINS: [string, string][] = [
-  ['Lists full of companies that shut down years ago', 'Every lead is checked against the company register and Google Maps. Closed and dormant units are removed before you see them.'],
-  ['Site visits to roofs too small to quote', 'Each lead comes with its roof footprint from satellite data and a capacity estimate, so you know the size before you drive out.'],
-  ['Pitching a factory that already has panels', 'Roofs with panels visible on satellite imagery are flagged, and top leads are phone-checked before hand-over.'],
+const CHECKS: [string, string][] = [
+  ['Is the company open', 'Checked against the company register and Google Maps. Closed and dormant units are removed.'],
+  ['How big is the roof', 'Where we can match the building, you get its roof size from satellite data and a capacity estimate before you drive out.'],
+  ['Does it have solar already', 'Roofs with panels visible on satellite imagery are flagged, and top leads are phone-checked before hand-over.'],
 ];
 
-export function PainCards() {
+export function CheckList() {
   return (
-    <ul className="pains">
-      {PAINS.map(([problem, fix]) => (
-        <li key={problem} className="pain">
-          <p className="pain-p"><BrandIcon name="x" size={16} />{problem}</p>
-          <p className="pain-f"><BrandIcon name="check" size={16} /><span><b>SolarCircle:</b> {fix}</span></p>
-        </li>))}
+    <ul className="checklist">
+      {CHECKS.map(([h, p]) => <li key={h}><BrandIcon name="check" size={20} /><div><h3>{h}</h3><p>{p}</p></div></li>)}
     </ul>
   );
 }
 
 const STEPS: [string, string][] = [
   ['Pick your pincode', 'Search or tap the map. Each one shows its lead count and rooftop capacity.'],
-  ['Unlock verified rooftops', 'Name, address, roof size and capacity for every lead, as CSV or in the CRM.'],
-  ['Call owners worth calling', 'Work open businesses with big roofs and track every follow-up and site visit.'],
+  ['Open the verified leads', 'Name, address, phone numbers where we have them, roof size and capacity, in the CRM or as CSV.'],
+  ['Call and track', 'Record each call, the electricity bill, the site visit and the proposal in one place.'],
 ];
 
-export function HowStrip() {
+export function HowSteps() {
   return (
-    <ol className="howstrip">
-      {STEPS.map(([h, p], i) => (
-        <li key={h}><span className="howstrip-n num">{i + 1}</span><div><h3>{h}</h3><p>{p}</p></div></li>))}
+    <ol className="howsteps">
+      {STEPS.map(([h, p], i) => <li key={h}><span className="num" aria-hidden="true">{i + 1}</span><div><h3>{h}</h3><p>{p}</p></div></li>)}
     </ol>
   );
 }

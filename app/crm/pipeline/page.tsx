@@ -59,9 +59,9 @@ export default async function PipelinePage() {
 function BoardSkeleton() {
   return (
     <div className="scroll" aria-label="Loading pipeline">
-      <div style={{ display: 'flex', gap: 12, minWidth: 900 }}>
+      <div className="lanes">
         {CRM_STAGES.map((stage) => (
-          <div key={stage} className="panel" style={{ flex: '1 0 220px' }}>
+          <div key={stage} className="lane">
             <div className="skel" style={{ height: 16, width: '60%', marginBottom: 12 }} />
             <div className="skel" style={{ height: 44, marginBottom: 8 }} />
             <div className="skel" style={{ height: 44 }} />
@@ -100,25 +100,20 @@ async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string 
 
   return (
     <div className="scroll">
-      <div style={{ display: 'flex', gap: 12, minWidth: 900, alignItems: 'flex-start' }}>
+      <div className="lanes">
         {CRM_STAGES.map((stage) => {
           const cards = groups[stage];
           return (
-            <section key={stage} className="panel" style={{ flex: '1 0 220px' }} aria-label={`${CRM_STAGE_LABEL[stage]} column`}>
-              <h2 style={{ fontSize: 16, margin: '0 0 4px' }}>
-                {CRM_STAGE_LABEL[stage]} <span className="badge">{cards.length}</span>
+            <section key={stage} className="lane" aria-label={`${CRM_STAGE_LABEL[stage]} column`}>
+              <h2>
+                {CRM_STAGE_LABEL[stage]} <span className="num">{cards.length}</span>
               </h2>
-              {stage === 'won' && (
-                <p className="note" style={{ margin: '0 0 8px' }}>
-                  Leads land here when you mark them as won.
-                </p>
-              )}
               {cards.length === 0 ? (
-                <p className="note">Empty.</p>
+                <p className="note">No leads</p>
               ) : (
-                <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+                <ul>
                   {cards.map((lead) => (
-                    <li key={lead.id} className="panel" style={{ padding: 12 }}>
+                    <li key={lead.id}>
                       <Link href={`/crm/leads/${lead.id}`} className="strong">
                         {crmName(lead.opportunities, lead.id)}
                       </Link>
@@ -130,7 +125,7 @@ async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string 
                             : 'unassigned'}
                       </span>
                       {oneSolar(lead.crm_solar)?.interest && <span className="sub">{labelOf(INTEREST, oneSolar(lead.crm_solar)?.interest)}</span>}
-                      {oneSolar(lead.crm_solar)?.monthly_bill_inr != null && <span className="sub">₹{Number(oneSolar(lead.crm_solar)?.monthly_bill_inr).toLocaleString('en-IN')} bill a month</span>}
+                      {oneSolar(lead.crm_solar)?.monthly_bill_inr != null && <span className="sub">Bill ₹{Number(oneSolar(lead.crm_solar)?.monthly_bill_inr).toLocaleString('en-IN')}</span>}
                     </li>
                   ))}
                 </ul>

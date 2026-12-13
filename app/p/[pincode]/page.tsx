@@ -8,7 +8,6 @@ import { mwp, gwh, num, GRADE_COLOR } from '@/lib/format';
 import PinMap from '@/components/PinMap';
 import ReserveForm from '@/components/ReserveForm';
 import LeadBadges from '@/components/LeadBadges';
-import StatusPage from '@/components/StatusPage';
 import SaveOpportunityButton from '@/app/crm/_components/save/SaveOpportunityButton';
 import { db } from '@/lib/supabase/admin';
 import { enqueue } from '@/app/admin/pipeline-actions';
@@ -60,7 +59,6 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
       <p className="crumb"><Link href="/">Territories</Link> / {p.pincode}</p>
       <div className="packhead">
         <div>
-          <p className="eyebrow">Pincode territory · {p.corporation}</p>
           <h1>{p.pincode} · {p.corporation} <span className={`tier t-${p.tier}`}>{p.tier}</span>{full && !v.isAdmin && <span className="tier t-own">Subscribed</span>}</h1>
           <p className="note" style={{ margin: '8px 0 0' }}>{p.post_offices}</p>
         </div>
@@ -72,7 +70,7 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
           {full && <a className="btn" href={`/api/export?pincode=${p.pincode}`}>Download leads (CSV)</a>}
         </div>
       </div>
-      <div className="metrics">{metrics.map(([n, l, est]) => <div key={l} className={est ? 'k-est' : undefined}><b>{n}</b><span>{l}</span></div>)}</div>
+      <div className="metrics metrics-4">{metrics.map(([n, l, est]) => <div key={l} className={est ? 'k-est' : undefined}><b>{n}</b><span>{l}</span></div>)}</div>
       {v.isAdmin && <form action={enqueue} className="toolbar note callout" style={{ background: 'var(--panel)', borderLeftColor: 'var(--line2)' }}>
         <b style={{ color: 'var(--ink)' }}>Admin</b>
         <input type="hidden" name="pincodes" value={p.pincode} />
@@ -94,19 +92,12 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
             <td className="n" data-l="kWh/yr">{l.kwh_ac_year_est ? num(l.kwh_ac_year_est) : '–'}</td><td data-l="Checks"><LeadBadges l={l} /></td><td data-l="CRM"><SaveOpportunityButton signedIn={!!v.userId} facilityLeadId={l.lead_id} /></td>
           </tr>))}
           {!leads.length && <tr className="empty-row"><td colSpan={8}>No verified leads in this pincode yet.</td></tr>}</tbody></table></div>
-      </>) : (
-      <StatusPage section code="Locked · subscribers only" title="Leads are subscriber-only"
-        body={v.userId
-          ? `Your account is signed in, but it has no seat on ${p.pincode} yet. Reserve the territory and every verified lead here unlocks.`
-          : `Sign in with a subscribed account to see the verified leads in ${p.pincode} — or reserve the territory below.`}
-        actions={v.userId
-          ? [{ href: '#reserve', label: 'Reserve the territory', primary: true }]
-          : [{ href: '/login', label: 'Sign in', primary: true }, { href: '#reserve', label: 'Reserve the territory' }]} />)}
-      {!full && v.userId && <p className="note">Once you hold a seat on {p.pincode}, every verified lead here gets a Save to CRM button.</p>}
+      </>) : null}
       <p className="note">kWp is the lower of our roof estimate and Google Solar&apos;s maximum layout; kWh/yr is Google Solar&apos;s estimate for that layout. Panels installed after the imagery date will not show, so top leads are phone-checked before hand-over.</p>
       {!full && <section id="reserve" className="two panel" style={{ marginTop: 28 }}>
-        <div><p className="eyebrow">Reservation</p><h2>Reserve {p.pincode}</h2><p>Every verified lead in this pincode, with roof data, capacity estimates and company checks. Leave your details and we will call you with pricing and to start.</p>
-          {!v.userId && <p className="note">Already subscribed? <Link href="/login">Sign in</Link> to see every lead.</p>}</div>
+        <div><h2>Reserve {p.pincode} to see its leads</h2><p>You get every verified lead in this pincode, with roof data, capacity estimates and company checks. Leave your details and we will call you with the price.</p>
+          {v.userId ? <p className="note">You are signed in, but your account has no seat on {p.pincode} yet.</p>
+            : <p className="note">Already have a seat? <Link href="/login">Sign in</Link> to see every lead.</p>}</div>
         <ReserveForm pincode={p.pincode} />
       </section>}
     </main>

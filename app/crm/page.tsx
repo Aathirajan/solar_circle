@@ -105,16 +105,16 @@ export default async function CrmPage() {
         description="Companies you saved, and the leads you are working."
         actions={<><Link className="btn" href="/crm/pipeline">Open pipeline board</Link><Link className="btn" href="/">Find leads</Link></>} />
       <h2>Today</h2>
-      <div className="metrics" aria-label="What needs doing">
-        {todo.map(([label, n, href]) => <div key={label}><b>{n}</b><span><Link href={href}>{label}</Link></span></div>)}
+      <div className="metrics metrics-link" aria-label="What needs doing">
+        {todo.map(([label, n, href]) => <Link key={label} href={href}><b>{n}</b><span>{label}</span></Link>)}
       </div>
       <h2>Stages</h2>
-      <div className="metrics" aria-label="Leads by stage">
+      <div className="metrics metrics-link metrics-7" aria-label="Leads by stage">
         {['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'].map((stage) => (
-          <div key={stage}>
+          <Link key={stage} href={`/crm/leads?stage=${stage}`}>
             <b>{byStage.get(stage) ?? 0}</b>
             <span>{isCrmStage(stage) ? CRM_STAGE_LABEL[stage] : stage}</span>
-          </div>
+          </Link>
         ))}
       </div>
       <div className="two">

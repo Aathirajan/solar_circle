@@ -7,3 +7,7 @@ next-env.d.ts
 
 .vercel
 .env*
+
+# Design skill: local tool, 39 MB. Restore with `npx skills install` (skills-lock.json)
+.claude/skills/
+.taste-skill/

@@ -4,6 +4,7 @@ import { authClient } from '../../../../lib/supabase/server';
 import { getOrgMembership } from '../../../../lib/authz';
 import { isUuid } from '../../../../lib/authz-pure';
 import {
+  CRM_STAGES,
   CRM_STAGE_LABEL,
   allowedStageTargets,
   buyerStageAllowed,
@@ -220,15 +221,20 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
       <p className="crumb">
         <Link href="/crm/leads">← Leads</Link> · <Link href="/crm/pipeline">Pipeline</Link>
       </p>
-      <h1>
-        {crmName(lead.opportunities, lead.id)}{' '}
-        <span className="badge">{isCrmStage(lead.stage) ? CRM_STAGE_LABEL[lead.stage] : lead.stage}</span>
-      </h1>
-      {facility != null && <p className="toolbar">
-        <Link className="btn primary" href={`/leads/${facility}/proposal`}>Create proposal</Link>
-        <Link className="btn" href={`/leads/${facility}`}>Roof and company details</Link>
-      </p>}
-      <aside className="panel" aria-label="Next step"><p className="eyebrow">Next step</p><p style={{ margin: 0 }}>{nextStep({ stage: lead.stage, calls, solar, hasContact: !!lead.contact_id })}</p></aside>
+      <div className="pagehead lead-head">
+        <h1>{crmName(lead.opportunities, lead.id)}</h1>
+        {facility != null && <div className="actions">
+          <Link className="btn" href={`/leads/${facility}`}>Roof and company details</Link>
+          <Link className="btn primary" href={`/leads/${facility}/proposal`}>Create proposal</Link>
+        </div>}
+      </div>
+      {lead.stage === 'lost' ? <p><span className="badge warn">Lost</span></p> : <ol className="stagebar" aria-label="Stage">
+        {CRM_STAGES.filter((s) => s !== 'lost').map((s) => {
+          const at = crmStageIndex(lead.stage), i = crmStageIndex(s);
+          return <li key={s} className={i < at ? 'done' : undefined} aria-current={i === at ? 'step' : undefined}>{CRM_STAGE_LABEL[s]}</li>;
+        })}
+      </ol>}
+      <aside className="panel nextstep" aria-label="Next step"><p className="eyebrow">Next step</p><p style={{ margin: 0 }}>{nextStep({ stage: lead.stage, calls, solar, hasContact: !!lead.contact_id })}</p></aside>
       <div className="metrics">
         <div><b>{calls ? calls.count : 'Not called'}</b><span>{calls ? `call${calls.count === 1 ? '' : 's'}, last ${calls.lastAt ? day(calls.lastAt) : ''}: ${(labelOf(CALL_OUTCOME, calls.lastOutcome) ?? 'logged').toLowerCase()}` : 'no call recorded yet'}</span></div>
         <div><b>{labelOf(INTEREST, solar?.interest) ?? '–'}</b><span>interest</span></div>
@@ -236,25 +242,55 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
         <div><b>{nextDue ? day(nextDue) : '–'}</b><span>next follow-up</span></div>
       </div>
 
-      <div className="two">
+      <div className="lead-cols">
+        <div className="lead-work">
         <section className="panel"><h2>Call them</h2>
-          <CallNumbers viewer={v} facility={facility} contact={contact} />
+          <div className="callbox"><CallNumbers viewer={v} facility={facility} contact={contact} />
           {canMove ? <div style={{ marginTop: 16 }}><LogCallForm orgId={orgId} leadId={lead.id} interest={solar?.interest ?? null} /></div>
             : <p className="note">This lead is assigned to someone else, so only they or an admin can record calls.</p>}
+          </div>
         </section>
         <section className="panel"><h2>Electricity, site and decision</h2>
           {size && <p className="note"><b>About {size.kwp.toLocaleString('en-IN')} kWp</b> would suit them, limited by {size.limit === 'usage' ? 'what they use' : size.limit === 'roof' ? 'the roof' : 'the sanctioned load'} (about {size.units.toLocaleString('en-IN')} units a month). Estimate; confirm on site.</p>}
           {!size && solar?.monthly_bill_inr != null && <p className="note">Add the units, or set your tariff in the <Link href="/crm/brand">brand kit</Link>, to get a suggested system size.</p>}
           {canMove ? <SolarDetailsForm key={solar?.interest ?? 'none'} orgId={orgId} leadId={lead.id} solar={solar} /> : <p className="note">Only the person assigned or an admin can edit these details.</p>}
         </section>
-      </div>
+      {canMove && <section className="panel"><h2>{lead.stage === 'won' ? 'Steps to commissioning' : 'Sales steps'}</h2><p className="note" style={{ marginTop: 0 }}>Enter the date each step was done.{lead.stage !== 'won' && ' Approval, installation and commissioning steps appear once the lead is won.'}</p>
+          <StepsForm orgId={orgId} leadId={lead.id} solar={solar} won={lead.stage === 'won'} /></section>}
 
-      {canMove && <><h2>{lead.stage === 'won' ? 'Steps to commissioning' : 'Sales steps'}</h2>
-        <section className="panel"><p className="note" style={{ marginTop: 0 }}>Enter the date each step was done.{lead.stage !== 'won' && ' Approval, installation and commissioning steps appear once the lead is won.'}</p>
-          <StepsForm orgId={orgId} leadId={lead.id} solar={solar} won={lead.stage === 'won'} /></section></>}
+      {canMove && <section className="panel"><h2>Log a visit, message or note</h2><LogActivityForm orgId={orgId} leadId={lead.id} /></section>}
 
-      <h2>Summary</h2>
-      <dl className="kv panel">
+        <section>
+      <h2>Timeline ({activities.length})</h2>
+      {activityErr ? (
+        <p className="err" role="alert">
+          The timeline could not be loaded. Reload the page to try again.
+        </p>
+      ) : activities.length === 0 ? (
+        <p className="note">No activity yet — calls, visits, notes and stage changes will appear here.</p>
+      ) : (
+        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
+          {activities.map((a) => (
+            <li key={a.id} className="panel" style={{ padding: 12 }}>
+              <span className="badge">{activityLabel(a.type)}{a.outcome ? `: ${(labelOf(CALL_OUTCOME, a.outcome) ?? '').toLowerCase()}` : ''}</span>
+              <span className="note">
+                {a.occurred_at ? new Date(a.occurred_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''}
+                {a.due_at ? ` · due ${new Date(a.due_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
+              </span>
+              <span className="strong">{activityBody(a.body)}</span>
+              {a.type === 'followup' && (a.done_at ? <span className="note"> Done</span> : canMove && (
+                <ActionForm action={followupDoneForm}><input type="hidden" name="org_id" value={orgId} /><input type="hidden" name="activity_id" value={a.id} />
+                  <button className="btn small">Mark done</button></ActionForm>))}
+            </li>
+          ))}
+        </ul>
+      )}
+        </section>
+        </div>
+        <aside className="panel lead-side" aria-label="Lead record">
+          <section>
+      <h2>Lead</h2>
+      <dl className="kv">
         <dt>Owner</dt>
         <dd>{lead.owner_id === userId ? 'you' : lead.owner_id ? 'assigned' : 'unassigned'}</dd>
         <dt>Contact</dt>
@@ -263,8 +299,6 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
         <dd>{lead.expected_value_inr != null ? `₹${Number(lead.expected_value_inr).toLocaleString('en-IN')}` : '—'}</dd>
         <dt>Expected close</dt>
         <dd>{lead.expected_close_on ? new Date(lead.expected_close_on).toLocaleDateString('en-IN', { timeZone: 'UTC' }) : '—'}</dd>
-        <dt>Next follow-up</dt>
-        <dd>{nextDue ? new Date(nextDue).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' }) : '—'}</dd>
         {lead.stage === 'lost' && (
           <>
             <dt>Lost reason</dt>
@@ -272,7 +306,8 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           </>
         )}
       </dl>
-
+          </section>
+          <section>
       <h2>Move stage</h2>
       {!canMove ? (
         <p className="note">This lead is assigned to someone else, so only they or an admin can move it.</p>
@@ -309,50 +344,24 @@ export default async function LeadDetailPage({ params }: { params: Promise<{ id:
           </div>
         </ActionForm>
       )}
-
+          </section>
+          <section>
       <h2>Contact</h2>
       <ContactPicker orgId={orgId} leadId={lead.id} contacts={contacts} currentContactId={lead.contact_id} canLink={canMove} />
       {isManager && <details><summary>Add a new contact</summary><CreateContactForm orgId={orgId} canCreate /></details>}
-
-      {canMove && lead.stage !== 'won' && <>
+          </section>
+      {canMove && lead.stage !== 'won' && <section>
         <h2>Deal</h2>
         <p className="note">The Proposal stage needs both of these.</p>
         <DealForm orgId={orgId} leadId={lead.id} value={lead.expected_value_inr} closeOn={lead.expected_close_on} />
-      </>}
-
-      {isManager && !v.personal && <><h2>Owner</h2><AssignLeadForm orgId={orgId} leadId={lead.id} currentOwnerId={lead.owner_id} /></>}
-
-      {isManager && lead.stage !== 'won' && <><h2>Win this lead</h2>
+      </section>}
+      {isManager && !v.personal && <section><h2>Owner</h2><AssignLeadForm orgId={orgId} leadId={lead.id} currentOwnerId={lead.owner_id} /></section>}
+      {isManager && lead.stage !== 'won' && <section><h2>Win this lead</h2>
         {lead.stage === 'negotiation'
           ? <ConvertToProjectButton leadId={lead.id} orgId={orgId} hasActiveProject={hasActiveProject} />
-          : <p className="note">Move the lead to Negotiation first; then you can mark it as won.</p>}</>}
-
-      {canMove && <><h2>Log a visit, message or note</h2><LogActivityForm orgId={orgId} leadId={lead.id} /></>}
-
-      <h2>Timeline ({activities.length})</h2>
-      {activityErr ? (
-        <p className="err" role="alert">
-          The timeline could not be loaded. Reload the page to try again.
-        </p>
-      ) : activities.length === 0 ? (
-        <p className="note">No activity yet — calls, visits, notes and stage changes will appear here.</p>
-      ) : (
-        <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
-          {activities.map((a) => (
-            <li key={a.id} className="panel" style={{ padding: 12 }}>
-              <span className="badge">{activityLabel(a.type)}{a.outcome ? `: ${(labelOf(CALL_OUTCOME, a.outcome) ?? '').toLowerCase()}` : ''}</span>
-              <span className="note">
-                {a.occurred_at ? new Date(a.occurred_at).toLocaleString('en-IN', { timeZone: 'Asia/Kolkata' }) : ''}
-                {a.due_at ? ` · due ${new Date(a.due_at).toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata' })}` : ''}
-              </span>
-              <span className="strong">{activityBody(a.body)}</span>
-              {a.type === 'followup' && (a.done_at ? <span className="note"> Done</span> : canMove && (
-                <ActionForm action={followupDoneForm}><input type="hidden" name="org_id" value={orgId} /><input type="hidden" name="activity_id" value={a.id} />
-                  <button className="btn small">Mark done</button></ActionForm>))}
-            </li>
-          ))}
-        </ul>
-      )}
+          : <p className="note">Move the lead to Negotiation first; then you can mark it as won.</p>}</section>}
+        </aside>
+      </div>
     </main>
   );
 }
