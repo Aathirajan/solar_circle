@@ -100,8 +100,15 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         <div className="k-est"><b>{est(l.kwh_ac_year_est)}</b><span>energy a year, kWh</span></div>
       </div>
 
-      {/* 3. How to reach them, and what to do next */}
-      <div className="split">
+      {/* 3. What to do next */}
+      <aside className={`nextstep ${next.tone === 'warn' ? 'callout' : 'panel'}`} aria-label="Suggested next step">
+        <p className="eyebrow" style={{ color: next.tone === 'warn' ? 'var(--warn)' : undefined }}>Next step</p>
+        <p style={{ margin: 0 }}>{next.text}</p>
+        <p className="nextstep-go">{hasRoof ? <><a href="#roof">See the roof ↓</a> · <a href="#verify">Record a roof check ↓</a></> : <a href="#roof">See the location ↓</a>}</p>
+      </aside>
+
+      {/* 4. How to reach them, beside the roof */}
+      <div className="two lead-main">
         <section className="panel contact" aria-label="Company contact">
           <h2>Contact</h2>
           <dl className="kv">
@@ -154,33 +161,26 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
           </>)}
           {(apollo.company || apollo.people.length > 0) && <p className="note">Company and people from Apollo.io, checked {new Date((apollo.people[0]?.checked_on || apollo.company?.checked_on) + 'T00:00:00+05:30').toLocaleDateString('en-IN', { timeZone: 'Asia/Kolkata', day: 'numeric', month: 'short', year: 'numeric' })}. Work contacts only; confirm before calling.</p>}
         </section>
-        <aside className={next.tone === 'warn' ? 'callout' : 'panel'} aria-label="Suggested next step">
-          <p className="eyebrow" style={{ color: next.tone === 'warn' ? 'var(--warn)' : undefined }}>Next step</p>
-          <p style={{ margin: 0 }}>{next.text}</p>
-          <p style={{ margin: '12px 0 0' }}>{hasRoof ? <><a href="#roof">See the roof ↓</a> · <a href="#verify">Record a roof check ↓</a></> : <a href="#roof">See the location ↓</a>}</p>
-        </aside>
+        <section id="roof" style={{ scrollMarginTop: 72 }}>
+          <div className="sec-h"><h2>{hasRoof ? 'Roof on satellite' : 'Location'}</h2>{fp?.geo && <span className="tag det">Outline detected</span>}</div>
+          {hasRoof ? (<>
+            <div className={MAPS_EMBED ? 'stackv' : undefined}>
+              <PinMap satellite height={440} maxZoom={18} label={`Satellite view of ${title}`}
+                outlines={fp?.geo && l.roof_id != null ? [{ id: `fp${l.roof_id}`, geometry: fp.geo }] : undefined}
+                points={fp?.geo ? [] : [{ id: 'x', lat: l.roof_lat as number, lng: l.roof_lng as number, color: GRADE_COLOR[l.satellite_grade || ''] || '#B8E62E', radius: 10, label: title, sub: roofSqft ? `${num(roofSqft)} sq ft roof` : undefined }]} />
+              {MAPS_EMBED && <details><summary>Compare with Google&apos;s satellite view</summary><Satellite lat={l.roof_lat as number} lng={l.roof_lng as number} title={title} /></details>}
+            </div>
+            <p className="note" style={{ marginTop: 8 }}>
+              {fp?.geo ? 'Green outline: the building detected by Google Open Buildings from satellite imagery. It is not a surveyed roof boundary and not the usable solar area. ' : ''}
+              Matched to this business {l.roof_how ? `by ${l.roof_how}` : 'by location'}{l.roof_distance_m != null ? `, ${l.roof_distance_m} m from its Google listing` : ''}; not confirmed with the owner.
+              {(l.roof_shared_by || 0) > 1 ? ` ${l.roof_shared_by} listed businesses share this building; it may be multi-tenant.` : ''}
+            </p>
+          </>) : (<>
+            <p className="callout">No roof over 10,000 sq ft is matched to this lead yet.</p>
+            <BusinessMap placeId={c ? l.place_id : null} possible={!!l.google_match && !l.google_match.startsWith('found')} pincode={l.pincode} title={title} mapsUrl={c?.mapsUrl} />
+          </>)}
+        </section>
       </div>
-
-      {/* 4. The roof */}
-      <section id="roof" style={{ scrollMarginTop: 72 }}>
-        <div className="sec-h"><h2>{hasRoof ? 'Roof on satellite' : 'Location'}</h2>{fp?.geo && <span className="tag det">Outline detected</span>}</div>
-        {hasRoof ? (<>
-          <div className={MAPS_EMBED ? 'two' : undefined}>
-            <PinMap satellite height={440} maxZoom={18} label={`Satellite view of ${title}`}
-              outlines={fp?.geo && l.roof_id != null ? [{ id: `fp${l.roof_id}`, geometry: fp.geo }] : undefined}
-              points={fp?.geo ? [] : [{ id: 'x', lat: l.roof_lat as number, lng: l.roof_lng as number, color: GRADE_COLOR[l.satellite_grade || ''] || '#B8E62E', radius: 10, label: title, sub: roofSqft ? `${num(roofSqft)} sq ft roof` : undefined }]} />
-            {MAPS_EMBED && <Satellite lat={l.roof_lat as number} lng={l.roof_lng as number} title={title} />}
-          </div>
-          <p className="note" style={{ marginTop: 8 }}>
-            {fp?.geo ? 'Green outline: the building detected by Google Open Buildings from satellite imagery. It is not a surveyed roof boundary and not the usable solar area. ' : ''}
-            Matched to this business {l.roof_how ? `by ${l.roof_how}` : 'by location'}{l.roof_distance_m != null ? `, ${l.roof_distance_m} m from its Google listing` : ''}; not confirmed with the owner.
-            {(l.roof_shared_by || 0) > 1 ? ` ${l.roof_shared_by} listed businesses share this building; it may be multi-tenant.` : ''}
-          </p>
-        </>) : (<>
-          <p className="callout">No roof over 10,000 sq ft is matched to this lead yet.</p>
-          <BusinessMap placeId={c ? l.place_id : null} possible={!!l.google_match && !l.google_match.startsWith('found')} pincode={l.pincode} title={title} mapsUrl={c?.mapsUrl} />
-        </>)}
-      </section>
 
       {/* 5. The facts behind it */}
       <div className="two" style={{ marginTop: 24 }}>

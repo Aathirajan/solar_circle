@@ -26,8 +26,9 @@ export default async function RootLayout({ children }: { children: React.ReactNo
     // Browser extensions (Grammarly, Scribe) add attributes to <html>/<body> before hydration.
     <html lang="en" className={montserrat.variable} suppressHydrationWarning>
       <body suppressHydrationWarning>
+        <a className="skip-link" href="#content">Skip to content</a>
         <Nav signedIn={!!v.userId} label={v.orgName} isAdmin={v.isAdmin} />
-        {children}
+        <div id="content">{children}</div>
         <footer className="wrap foot" style={{ paddingBottom: 32 }}>
           <p><b>Data sources.</b> Udyam MSME registrations and MCA company master data (data.gov.in, Government of India); roof footprints from Google Open Buildings v3 (CC BY 4.0); industrial estates © OpenStreetMap contributors (ODbL); business listing checks via Google Maps Platform; roof area and yearly energy from the Google Solar API. Base map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.</p>
         </footer>

@@ -14,12 +14,11 @@ export default function SampleLeadCard({ l }: { l: SampleLead }) {
   return (
     <article className="leadsample" aria-label="Sample lead">
       <figure className="ls-roof">
-        <svg viewBox="0 0 100 100" role="img" aria-label="Detected roof outline of this lead">
+        <svg viewBox="-85 -7 270 114" preserveAspectRatio="xMidYMid slice" role="img" aria-label="Detected roof outline of this lead">
           <defs><pattern id="ls-grid" width="10" height="10" patternUnits="userSpaceOnUse"><path d="M10 0H0V10" fill="none" stroke="currentColor" strokeOpacity=".12" strokeWidth=".4" /></pattern></defs>
-          <rect width="100" height="100" fill="url(#ls-grid)" />
-          {d && <path d={d} className="ls-fp" fillRule="evenodd" />}
+          <rect x="-85" y="-7" width="270" height="114" fill="url(#ls-grid)" />
+          {d && <path d={d} className="ls-fp" fillRule="evenodd" pathLength={1} />}
         </svg>
-        <figcaption>Roof outline: Google Open Buildings (CC BY 4.0)</figcaption>
       </figure>
       <div className="ls-body">
         <header>
@@ -32,7 +31,7 @@ export default function SampleLeadCard({ l }: { l: SampleLead }) {
           {l.kwhYear != null && <div><dt>Yearly energy <span className="tag est">Est</span></dt><dd className="num">{num(l.kwhYear)} kWh</dd></div>}
         </dl>
         <ul className="ls-checks">{checks.map((c) => <li key={c}><BrandIcon name="check" size={16} />{c}</li>)}</ul>
-        <p className="ls-lock"><BrandIcon name="lock" size={16} /><span><b>Full company name, address and map pin</b><br />Unlocked when you claim this pincode</span></p>
+        <p className="ls-lock"><BrandIcon name="lock" size={16} /><span><b>Name, address and map pin</b> open when you claim this pincode</span></p>
       </div>
     </article>
   );
