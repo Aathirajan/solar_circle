@@ -764,3 +764,7 @@ legend{padding:0}
 .calc-answer :focus-visible{outline:2px solid var(--lime);outline-offset:2px}
 .calc-answer input[type=range]{display:block;width:100%;min-height:44px;margin-top:var(--s2);padding:0;border:0;background:none;accent-color:var(--lime);cursor:pointer}
 .calc-answer dl{margin-top:var(--s2)}
+
+/* UPI QR: always dark on white, so every phone camera reads it. */
+.upi-qr{background:#fff;border:1px solid var(--line);border-radius:8px;width:min(100%,260px);aspect-ratio:1}
+.upi-qr svg{display:block;width:100%;height:100%}

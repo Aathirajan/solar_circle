@@ -2,6 +2,8 @@
 
 /** Typical yearly AC output of a fixed rooftop system in Tamil Nadu. A planning assumption, editable per workspace and per proposal. */
 export const DEFAULT_YIELD = 1450;
+/** Yearly kWh for the system size we show. Not Google Solar's figure: that one is for the roof's largest possible layout. */
+export const yearlyKwh = (kwp: number | null | undefined): number | null => (kwp && kwp > 0 ? Math.round(kwp * DEFAULT_YIELD) : null);
 /** Yearly loss of panel output used in the 10-year view. */
 export const DEGRADATION = 0.007;
 /** India grid average, kg CO2 per kWh (CEA CO2 Baseline Database, FY 2023-24). */

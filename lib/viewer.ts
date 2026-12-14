@@ -3,6 +3,7 @@ import { cache } from 'react';
 import { authClient } from './supabase/server';
 import { db } from './supabase/admin';
 import { isUniqueViolation } from './authz-pure';
+import { liveFilter } from './seats-pure';
 
 export type Viewer = {
   userId: string | null;
@@ -124,7 +125,8 @@ export const getViewer = cache(async (): Promise<Viewer> => {
         .from('subscriptions')
         .select('pincode')
         .eq('org_id', orgId)
-        .eq('status', 'active');
+        .eq('status', 'active')
+        .or(liveFilter());
 
       subs?.forEach((s) => pincodes.add(s.pincode));
     }

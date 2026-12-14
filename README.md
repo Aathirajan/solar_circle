@@ -10,12 +10,13 @@ Live: **https://solar-circle.vercel.app** (the project URL; `lib/site.ts` uses i
 |---|---|---|
 | `/` | everyone | Territory map of all 385 pincodes (MapLibre, sized by verified rooftop kWp, coloured by tier), a filterable list and a masked sample lead |
 | `/p/[pincode]` | everyone | Pincode pack: metrics, map of every roof over 10,000 sq ft, reservation form. No lead rows |
-| `/p/[pincode]` | subscribers, admins | Every verified lead in the pincode, all on the map, CSV download |
+| `/p/[pincode]` | subscribers, admins | Every verified lead in the pincode, all on the map |
 | `/leads/[id]` | subscribers | Lead detail: satellite view of the roof, location map, MCA, Google listing check, Google Solar figures, satellite review, imagery records with dates |
 | `/leads/[id]/proposal` | subscribers | Co-branded proposal for one lead, saved per workspace, printed to PDF |
 | `/crm/*` | signed in | Saved companies, pipeline, contacts, follow-ups, activity, brand kit |
 | `/login` | everyone | Email sign-in link (Supabase Auth) |
-| `/account` | signed in | The company's seats and CSV downloads |
+| `/account` | signed in | The company's seats, trials and payments |
+| `/pay/[pincode]` | companies with a trial or seat there | UPI QR code and payment reference. An admin approves it in `/admin`. Needs `UPI_VPA` and `supabase/sql/20` |
 | `/admin` | admins | Reservation requests, companies, linking people, granting/ending seats, revenue, pipeline runs, Google free-tier usage |
 
 All data is read on the server with the Supabase secret key; the browser never gets it. Tables keep row level security on; only the account, CRM and proposal tables have policies, so a signed-in person can read their own workspace and nothing else.
@@ -53,7 +54,7 @@ Main objects:
 - `imagery_records`: which imagery stands behind each roof, its date and a view link
 - `organizations`, `members`, `subscriptions`, `reservation_requests`: the app's own tables
 
-Google Maps Platform content (listing name, address, location) may be kept 30 days; `google_checks_due` lists what needs refreshing. The CSV export leaves Google listing fields out for that reason.
+Google Maps Platform content (listing name, address, location) may be kept 30 days; `google_checks_due` lists what needs refreshing.
 
 ## Deploy
 Vercel works out of the box: import the repo, add the same environment variables (set `NEXT_PUBLIC_SITE_URL=https://solar-circle.vercel.app`), and add the production `/auth/callback` URL in Supabase.

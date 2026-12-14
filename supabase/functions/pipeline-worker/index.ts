@@ -1,7 +1,7 @@
 // SolarCircle pipeline worker. Called every minute by pg_cron while jobs are queued, and by the app's admin page.
 // Runs one pincode job stage by stage, inside the 150 s Edge Function limit; picks up where it left off on the next call.
 import { createClient } from 'npm:@supabase/supabase-js@2';
-import { APOLLO_BASE, bulkMatchBody, choosePeople, companySearchBody, parseBulkMatch, parseOrgs, parsePeopleSearch, peopleSearchBody, pickOrg } from './apollo.ts';
+import { APOLLO_BASE, bulkMatchBody, choosePeople, companySearchBody, outOfCredits, parseBulkMatch, parseOrgs, parsePeopleSearch, peopleSearchBody, pickOrg } from './apollo.ts';
 import { km, sim } from './match.ts';
 
 const SB_URL = Deno.env.get('SUPABASE_URL')!;
@@ -184,6 +184,9 @@ async function apolloStage(job: Job, deadline: number): Promise<boolean> {
         const code = String((res.body as { error_code?: string } | null)?.error_code || 'forbidden');
         job.log += `${new Date().toISOString()} apollo: company search not allowed on this Apollo plan (${code}), stage skipped\n`; return true;
       }
+      if (outOfCredits(res.status, res.body)) { // leave the leads untouched, so a later run can still look them up
+        job.log += `${new Date().toISOString()} apollo: credits used up, stage skipped\n`; return true;
+      }
       if (res.status !== 200) {
         await db.from('apollo_companies').upsert({ lead_id: l.lead_id, match: 'check failed', checked_on: today(), refresh_by: plusDays(1) }, { onConflict: 'lead_id' });
         continue;
@@ -205,6 +208,9 @@ async function apolloStage(job: Job, deadline: number): Promise<boolean> {
         job.log += `${new Date().toISOString()} apollo: monthly people-match cap reached; companies still checked, people left for next month\n`; continue;
       }
       const m = await apollo('people/bulk_match', bulkMatchBody(chosen.map((p) => p.id)));
+      if (outOfCredits(m.status, m.body)) {
+        job.log += `${new Date().toISOString()} apollo: credits used up, stage skipped\n`; return true;
+      }
       if (m.status !== 200) continue;
       const people = parseBulkMatch(m.body);
       if (!people.length) continue;

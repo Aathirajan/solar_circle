@@ -3,6 +3,7 @@ import { randomBytes } from 'node:crypto';
 import { db } from './supabase/admin';
 import { allPincodes, pincode as getPincode, type PinStat } from './data';
 import { isPincode, isUniqueViolation } from './authz-pure';
+import { liveFilter } from './seats-pure';
 import {
   PUBLIC_LEAD_COLUMNS,
   ROOF_DETAIL_COLUMNS,
@@ -76,7 +77,7 @@ async function sharedLeadIds(pin: string): Promise<Set<number>> {
 async function exclusivelyHeld(pins: string[]): Promise<Set<string>> {
   if (!pins.length) return new Set();
   const { data, error } = await db().from('subscriptions').select('pincode')
-    .in('pincode', pins).eq('seat', 'exclusive').eq('status', 'active');
+    .in('pincode', pins).eq('seat', 'exclusive').eq('status', 'active').or(liveFilter());
   if (error) throw new Error(`seat lookup failed: ${error.message}`);
   return new Set((data || []).map((r) => (r as { pincode: string }).pincode));
 }

@@ -18,7 +18,7 @@ export default async function Home() {
   // `rank` keeps the server's opportunity order (allPincodes sorts by value) without sending internal list prices to the browser.
   const rows: PinRow[] = sellable.map((s, i) => ({ pincode: s.pincode, corporation: s.corporation, post_offices: s.post_offices, lat: s.lat, lng: s.lng, tier: s.tier,
     rank: i, va: s.va, vb: s.vb, planning_kwp: s.planning_kwp, prime_good_roofs: s.prime_good_roofs, owned: v.pincodes.has(s.pincode) }));
-  const included = ['Every verified lead in the pincode', 'Roof size and capacity estimates', 'Company checks and contact details', 'The CRM to track every call'];
+  const included = ['Every verified lead in the pincode', 'Roof size and capacity estimates', 'Company checks, and contact details where we have them', 'The CRM to track every call'];
   const refreshedLabel = monthYear(refreshed);
   return (
     <main className="home">
@@ -71,7 +71,7 @@ export default async function Home() {
       <section className="band alt"><div className="wrap duo">
         <div className="sec-intro"><h2>Questions before you claim</h2></div>
         <div><FaqSection />
-          <p className="note how-note">Capacity figures are planning estimates from satellite data; confirm every roof on site. Panels installed after the imagery date will not show, which is why top leads are phone-checked before hand-over.</p></div>
+          <p className="note how-note">Capacity figures are planning estimates from satellite data; confirm every roof on site. Panels installed after the satellite photo was taken will not show, so ask on your first call.</p></div>
       </div></section>
 
       <section className="cta-band"><div className="wrap cta-in">

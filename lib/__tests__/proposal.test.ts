@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 vi.mock('server-only', () => ({}));
 vi.mock('../supabase/server', () => ({ authClient: vi.fn() }));
-import { brandColor, calculate, contrast, inkOn, logoCandidates, outlinePath, parseBrandKit, parseHex, parseLogo, parseProposal, startingKwp, stylesheets, visibleOn } from '../proposal-pure';
+import { brandColor, calculate, yearlyKwh, contrast, inkOn, logoCandidates, outlinePath, parseBrandKit, parseHex, parseLogo, parseProposal, startingKwp, stylesheets, visibleOn } from '../proposal-pure';
 import { isPublicIp } from '../public-ip';
 import { ourBrand } from '../proposal';
 
@@ -81,4 +81,12 @@ it('draws the roof outline to scale', () => {
   const o = outlinePath({ coordinates: [[[[77, 11], [77.001, 11], [77.001, 11.001], [77, 11.001], [77, 11]]]] }, 100, 100)!;
   expect(o.d.startsWith('M')).toBe(true);
   expect(o.metres * 100).toBeCloseTo(111.32, 1);
+});
+
+describe('yearly energy beside a system size', () => {
+  it('follows the size shown, so the two figures always agree', () => {
+    expect(yearlyKwh(220)).toBe(319_000);
+    expect(yearlyKwh(null)).toBeNull();
+    expect(yearlyKwh(0)).toBeNull();
+  });
 });

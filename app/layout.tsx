@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from 'next';
+import Link from 'next/link';
 import { Montserrat } from 'next/font/google';
 import '@fontsource/inter/400.css';
 import '@fontsource/inter/500.css';
@@ -31,6 +32,7 @@ export default async function RootLayout({ children }: { children: React.ReactNo
         <div id="content">{children}</div>
         <footer className="wrap foot" style={{ paddingBottom: 32 }}>
           <p><b>Data sources.</b> Udyam MSME registrations and MCA company master data (data.gov.in, Government of India); roof footprints from Google Open Buildings v3 (CC BY 4.0); industrial estates © OpenStreetMap contributors (ODbL); business listing checks via Google Maps Platform; roof area and yearly energy from the Google Solar API. Base map © OpenFreeMap, OpenMapTiles, OpenStreetMap contributors.</p>
+          <p><Link href="/privacy">Privacy</Link> · <Link href="/terms">Terms of use</Link></p>
         </footer>
       </body>
     </html>

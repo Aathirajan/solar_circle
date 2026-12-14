@@ -1,3 +1,4 @@
+import { yearlyKwh } from './proposal-pure';
 import 'server-only';
 import { unstable_cache } from 'next/cache';
 import { db } from './supabase/admin';
@@ -126,9 +127,9 @@ export type SampleLead = { nameShown: string; nameHidden: string; pincode: strin
 export const sampleLead = unstable_cache(async (): Promise<SampleLead | null> => {
   const { maskName } = await import('./territory');
   const { data, error } = await db().from('app_leads')
-    .select('enterprise_name, pincode, roof_id, roof_sqft, planning_kwp, kwh_ac_year_est, solar_imagery, mca_status, google_match, google_status, existing_solar')
+    .select('enterprise_name, pincode, roof_id, roof_sqft, planning_kwp, solar_imagery, mca_status, google_match, google_status, existing_solar')
     .eq('satellite_grade', 'Prime').eq('existing_solar', 'No').eq('mca_status', 'Active').eq('google_match', 'found').eq('google_status', 'OPERATIONAL')
-    .not('roof_id', 'is', null).not('kwh_ac_year_est', 'is', null)
+    .not('roof_id', 'is', null).not('planning_kwp', 'is', null)
     .order('planning_kwp', { ascending: false, nullsFirst: false }).limit(5);
   if (error) { console.error('sample lead lookup failed:', error.message); return null; }
   for (const l of data || []) {
@@ -139,11 +140,11 @@ export const sampleLead = unstable_cache(async (): Promise<SampleLead | null> =>
     return { nameShown: m.shown, nameHidden: m.hidden, pincode: l.pincode as string, corporation: (pin.data?.corporation as string) || '',
       postOffices: (pin.data?.post_offices as string | null) ?? null,
       roofM2: fp.area_m2 || (l.roof_sqft ? Number(l.roof_sqft) * 0.092903 : null), kwp: l.planning_kwp == null ? null : Number(l.planning_kwp),
-      kwhYear: l.kwh_ac_year_est == null ? null : Number(l.kwh_ac_year_est), imagery: (l.solar_imagery as string | null) ?? null,
+      kwhYear: yearlyKwh(l.planning_kwp == null ? null : Number(l.planning_kwp)), imagery: (l.solar_imagery as string | null) ?? null,
       mcaActive: true, googleOpen: true, noPanels: true, footprint: fp.geo.coordinates[0] };
   }
   return null;
-}, ['sample-lead-v2'], { revalidate: 3600, tags: ['pincode-stats'] });
+}, ['sample-lead-v3'], { revalidate: 3600, tags: ['pincode-stats'] });
 
 /** Latest business check across all leads (Google Maps status), as an ISO date. Drives "Data refreshed". */
 export const dataRefreshedOn = unstable_cache(async (): Promise<string | null> => {

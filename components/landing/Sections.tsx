@@ -1,9 +1,9 @@
 import BrandIcon from '../BrandIcon';
 
 const CHECKS: [string, string][] = [
-  ['Is the company open', 'Checked against the company register and Google Maps. Closed and dormant units are removed.'],
+  ['Is the company open', 'Checked against the company register and Google Maps. Units we find closed are removed.'],
   ['How big is the roof', 'Where we can match the building, you get its roof size from satellite data and a capacity estimate before you drive out.'],
-  ['Does it have solar already', 'Roofs with panels visible on satellite imagery are flagged, and top leads are phone-checked before hand-over.'],
+  ['Does it have solar already', 'When we have reviewed a roof by eye, we flag any panels we saw. Every matched roof has a satellite view, so you can check it before you call.'],
 ];
 
 export function CheckList() {
@@ -16,7 +16,7 @@ export function CheckList() {
 
 const STEPS: [string, string][] = [
   ['Pick your pincode', 'Search or tap the map. Each one shows its lead count and rooftop capacity.'],
-  ['Open the verified leads', 'Name, address, phone numbers where we have them, roof size and capacity, in the CRM or as CSV.'],
+  ['Open the verified leads', 'Name, address, phone numbers where we have them, roof size and capacity.'],
   ['Call and track', 'Record each call, the electricity bill, the site visit and the proposal in one place.'],
 ];
 
@@ -41,7 +41,9 @@ const FAQ: { q: string; a: React.ReactNode; todo?: boolean }[] = [
   // TODO(owner): minimum term and how to cancel.
   { q: 'How long is the contract? Can I cancel?', a: 'Plans are priced per pincode, per month.', todo: true },
   // TODO(owner): who calls, what is asked, and how many leads per pincode are phone-checked.
-  { q: 'How does phone-checking work?', a: 'Top leads are phone-checked before hand-over, because panels installed after the imagery date do not show from space.', todo: true },
+  // Phone checks are not done today (lead_verifications is empty): do not claim them anywhere until they are.
+  { q: 'Has anyone called these companies?', a: 'No. We check records and satellite imagery, not whether a company wants solar. Your team makes the first call.' },
+  { q: 'Does every lead have a phone number?', a: 'No. Coverage differs by area. Ask us how many leads in your pincode have a number before you claim it.' },
 ];
 
 export function FaqSection() {

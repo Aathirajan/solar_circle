@@ -26,6 +26,11 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const obj = (v: unknown): Obj => (v && typeof v === 'object' ? (v as Obj) : {});
 
+/** Apollo answers 422 "You have insufficient credits!" (or 402) when the plan's credits are used up. Other 422s are ordinary bad requests. */
+export function outOfCredits(status: number, body: unknown): boolean {
+  return status === 402 || (status === 422 && /insufficient credits/i.test(JSON.stringify(body ?? '')));
+}
+
 /** Only http(s) links are kept; anything else (javascript:, data:) is dropped. */
 export function safeHttpUrl(u: unknown): string | null {
   const s = str(u);

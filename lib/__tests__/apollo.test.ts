@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  bulkMatchBody, choosePeople, cleanName, companySearchBody, parseBulkMatch, parseOrgs, parsePeopleSearch, pickOrg, safeHttpUrl, usableEmail,
+  bulkMatchBody, choosePeople, cleanName, companySearchBody, outOfCredits, parseBulkMatch, parseOrgs, parsePeopleSearch, pickOrg, safeHttpUrl, usableEmail,
 } from '../../supabase/functions/pipeline-worker/apollo';
 
 const exact = (a: string, b: string) => (cleanName(a).toUpperCase() === cleanName(b).toUpperCase() ? 1 : 0.5);
@@ -57,6 +57,14 @@ describe('apollo helpers', () => {
     expect(people).toHaveLength(2);
     expect(people[0]).toMatchObject({ apollo_person_id: 'p1', email: 'ravi@sriram.in', email_status: 'verified', phone: '+919800000000' });
     expect(people[1]).toMatchObject({ email: null, email_status: null });
+  });
+
+  it('tells used-up credits apart from other refusals', () => {
+    expect(outOfCredits(422, { error: "You have insufficient credits! <a href='https://app.apollo.io/'>Upgrade</a>" })).toBe(true);
+    expect(outOfCredits(402, null)).toBe(true);
+    expect(outOfCredits(422, { error: 'Invalid parameters' })).toBe(false);
+    expect(outOfCredits(429, { error: 'insufficient credits' })).toBe(false);
+    expect(outOfCredits(200, { organizations: [] })).toBe(false);
   });
 
   it('safeHttpUrl accepts bare domains and rejects other schemes', () => {

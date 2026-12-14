@@ -9,6 +9,8 @@ export default async function sitemap() {
   return [
     { url: `${site}/`, changeFrequency: 'weekly' as const, priority: 1 },
     { url: `${site}/calculator`, changeFrequency: 'monthly' as const, priority: 0.9 },
+    { url: `${site}/privacy`, changeFrequency: 'yearly' as const, priority: 0.2 },
+    { url: `${site}/terms`, changeFrequency: 'yearly' as const, priority: 0.2 },
     ...pins.filter((p) => p.price_exclusive).map((p) => ({
       url: `${site}/p/${p.pincode}`, changeFrequency: 'weekly' as const, priority: 0.8,
     })),

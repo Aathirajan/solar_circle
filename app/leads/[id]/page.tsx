@@ -5,6 +5,7 @@ import { OTHER_SITE_KM, kmBetween, tidyAddress } from '@/lib/territory';
 import { SQFT_PER_M2 } from '@/lib/footprint-geo';
 import { getViewer, canSeePincode } from '@/lib/viewer';
 import { num, inr, GRADE_COLOR } from '@/lib/format';
+import { yearlyKwh } from '@/lib/proposal-pure';
 import type { Metadata } from 'next';
 import { companyLinks, roofLinks } from '@/lib/verify-links';
 import { placeContact } from '@/lib/place-contact';
@@ -97,7 +98,7 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         <div><b>{l.verified_grade}</b><span>verified grade (score {num(l.verified_score)})</span></div>
         <div className="k-det"><b>{roofSqft ? num(roofSqft) : '–'}</b><span>building footprint, sq ft</span></div>
         <div className="k-est"><b>{est(l.planning_kwp)}</b><span>planning capacity, kWp</span></div>
-        <div className="k-est"><b>{est(l.kwh_ac_year_est)}</b><span>energy a year, kWh</span></div>
+        <div className="k-est"><b>{est(yearlyKwh(l.planning_kwp))}</b><span>energy a year, kWh</span></div>
       </div>
 
       {/* 3. What to do next */}
@@ -165,10 +166,11 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
           <div className="sec-h"><h2>{hasRoof ? 'Roof on satellite' : 'Location'}</h2>{fp?.geo && <span className="tag det">Outline detected</span>}</div>
           {hasRoof ? (<>
             <div className={MAPS_EMBED ? 'stackv' : undefined}>
+              {MAPS_EMBED && <Satellite lat={l.roof_lat as number} lng={l.roof_lng as number} title={title} assessedOn={l.solar_imagery} />}
+              {MAPS_EMBED && <h3 style={{ margin: 0 }}>Matched building outline</h3>}
               <PinMap satellite height={440} maxZoom={18} label={`Satellite view of ${title}`}
                 outlines={fp?.geo && l.roof_id != null ? [{ id: `fp${l.roof_id}`, geometry: fp.geo }] : undefined}
                 points={fp?.geo ? [] : [{ id: 'x', lat: l.roof_lat as number, lng: l.roof_lng as number, color: GRADE_COLOR[l.satellite_grade || ''] || '#B8E62E', radius: 10, label: title, sub: roofSqft ? `${num(roofSqft)} sq ft roof` : undefined }]} />
-              {MAPS_EMBED && <details><summary>Compare with Google&apos;s satellite view</summary><Satellite lat={l.roof_lat as number} lng={l.roof_lng as number} title={title} /></details>}
             </div>
             <p className="note" style={{ marginTop: 8 }}>
               {fp?.geo ? 'Green outline: the building detected by Google Open Buildings from satellite imagery. It is not a surveyed roof boundary and not the usable solar area. ' : ''}

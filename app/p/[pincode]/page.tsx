@@ -1,3 +1,4 @@
+import { DEFAULT_YIELD, yearlyKwh } from '@/lib/proposal-pure';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -11,6 +12,7 @@ import LeadBadges from '@/components/LeadBadges';
 import SaveOpportunityButton from '@/app/crm/_components/save/SaveOpportunityButton';
 import { db } from '@/lib/supabase/admin';
 import { enqueue } from '@/app/admin/pipeline-actions';
+import { isTrial, liveFilter } from '@/lib/seats-pure';
 import { STAGE_LABEL } from '@/lib/pipeline-stages';
 
 export const dynamic = 'force-dynamic';
@@ -37,7 +39,9 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
   // get aggregates, prices and the reserve path, but no lead rows at all.
   const [leads, roofs] = await Promise.all([full ? pincodeLeads(pincode, 500) : Promise.resolve([]), pincodeRoofs(pincode)]);
   const lastJob = v.isAdmin ? (await db().from('pipeline_queue').select('id, status, stage, finished_at, updated_at').eq('pincode', pincode).order('created_at', { ascending: false }).limit(1)).data?.[0] : null;
-  const { data: seats } = await db().from('subscriptions').select('seat').eq('pincode', pincode).eq('status', 'active');
+  const { data: seats } = await db().from('subscriptions').select('seat, org_id, price_monthly, ends_on').eq('pincode', pincode).eq('status', 'active').or(liveFilter());
+  const mine = v.orgId ? (seats || []).find((x) => x.org_id === v.orgId) : undefined;
+  const trial = !!mine && isTrial(mine);
   const exclusiveTaken = (seats || []).some((x) => x.seat === 'exclusive');
   const sharedTaken = (seats || []).filter((x) => x.seat === 'shared').length;
   const matched = leads.filter((l) => l.roof_lat && l.roof_lng);
@@ -51,15 +55,15 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
   // [value, label, estimate?] — estimates get the dashed EST mark so they never read as measurements.
   const metrics: [string, string, boolean?][] = [[num(p.manufacturers), 'manufacturers registered'], [num(p.va + p.vb), `verified leads (VA ${num(p.va)})`], [num(p.mca_active), 'active on MCA register'],
     [num(p.google_open), 'open on Google Maps'], [num(p.roofs_10k), 'roofs ≥10,000 sq ft matched'], [`${mwp(p.planning_kwp)} MWp`, 'planning capacity', true],
-    [`${gwh(p.kwh_year)} GWh`, 'yearly solar energy (Google Solar model)', true], [num(p.closed_removed), 'closed companies removed']];
+    [`${gwh(yearlyKwh(p.planning_kwp) ?? 0)} GWh`, 'yearly solar energy', true], [num(p.closed_removed), 'closed companies removed']];
   const full_up = exclusiveTaken || sharedTaken >= 3;
-  const seatNote = full && !v.isAdmin ? 'Your seat is active.' : full_up ? 'Fully booked right now. Reserve to join the waitlist.' : sharedTaken > 0 ? 'Limited availability. Reserve soon.' : 'Available now.';
+  const seatNote = full && !v.isAdmin ? mine?.ends_on ? `Your ${trial ? 'free trial' : 'seat'} runs until ${new Date(mine.ends_on).toLocaleDateString('en-IN', { day: 'numeric', month: 'long', timeZone: 'UTC' })}.` : 'Your seat is active.' : full_up ? 'Fully booked right now. Reserve to join the waitlist.' : sharedTaken > 0 ? 'Limited availability. Reserve soon.' : 'Available now.';
   return (
     <main className="wrap band">
       <p className="crumb"><Link href="/">Territories</Link> / {p.pincode}</p>
       <div className="packhead">
         <div>
-          <h1>{p.pincode} · {p.corporation} <span className={`tier t-${p.tier}`}>{p.tier}</span>{full && !v.isAdmin && <span className="tier t-own">Subscribed</span>}</h1>
+          <h1>{p.pincode} · {p.corporation} <span className={`tier t-${p.tier}`}>{p.tier}</span>{full && !v.isAdmin && <span className="tier t-own">{trial ? 'Free trial' : 'Subscribed'}</span>}</h1>
           <p className="note" style={{ margin: '8px 0 0' }}>{p.post_offices}</p>
         </div>
         <div className="buy">
@@ -67,7 +71,7 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
           <p className="offer-note" style={{ margin: 0 }}>Every verified lead in {p.pincode}</p>
           <p className="note" style={{ margin: 0 }}>{seatNote}</p>
           {!full && <a className="btn primary" href="#reserve">Reserve territory</a>}
-          {full && <a className="btn" href={`/api/export?pincode=${p.pincode}`}>Download leads (CSV)</a>}
+          {mine?.ends_on && <Link className={trial ? 'btn primary' : 'btn'} href={`/pay/${p.pincode}`}>{trial ? 'Keep this pincode' : 'Pay for the next month'}</Link>}
         </div>
       </div>
       <div className="metrics metrics-4">{metrics.map(([n, l, est]) => <div key={l} className={est ? 'k-est' : undefined}><b>{n}</b><span>{l}</span></div>)}</div>
@@ -89,11 +93,11 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
             <td data-l="Lead"><><Link href={`/leads/${l.lead_id}`}><b>{l.enterprise_name || 'Name not on Udyam'}</b></Link><span className="sub" style={{ whiteSpace: 'normal' }}>{l.address && tidyAddress(l.address)}</span>{elsewhere.has(l.lead_id) && <span className="badge warn">Roof is at another site</span>}</></td>
             <td data-l="Grade">{l.verified_grade}</td><td data-l="Activity">{l.activity}</td>
             <td className="n" data-l="Roof sq ft">{l.roof_sqft ? num(l.roof_sqft) : '–'}</td><td className="n" data-l="kWp">{l.planning_kwp ? num(l.planning_kwp) : '–'}</td>
-            <td className="n" data-l="kWh/yr">{l.kwh_ac_year_est ? num(l.kwh_ac_year_est) : '–'}</td><td data-l="Checks"><LeadBadges l={l} /></td><td data-l="CRM"><SaveOpportunityButton signedIn={!!v.userId} facilityLeadId={l.lead_id} /></td>
+            <td className="n" data-l="kWh/yr">{l.planning_kwp ? num(yearlyKwh(l.planning_kwp)) : '–'}</td><td data-l="Checks"><LeadBadges l={l} /></td><td data-l="CRM"><SaveOpportunityButton signedIn={!!v.userId} facilityLeadId={l.lead_id} /></td>
           </tr>))}
           {!leads.length && <tr className="empty-row"><td colSpan={8}>No verified leads in this pincode yet.</td></tr>}</tbody></table></div>
       </>) : null}
-      <p className="note">kWp is the lower of our roof estimate and Google Solar&apos;s maximum layout; kWh/yr is Google Solar&apos;s estimate for that layout. Panels installed after the imagery date will not show, so top leads are phone-checked before hand-over.</p>
+      <p className="note">kWp is the lower of our roof estimate and Google Solar&apos;s maximum layout; kWh/yr assumes {num(DEFAULT_YIELD)} units a year from each kWp. Panels installed after the satellite photo was taken will not show, so ask on your first call.</p>
       {!full && <section id="reserve" className="two panel" style={{ marginTop: 28 }}>
         <div><h2>Reserve {p.pincode} to see its leads</h2><p>You get every verified lead in this pincode, with roof data, capacity estimates and company checks. Leave your details and we will call you with the price.</p>
           {v.userId ? <p className="note">You are signed in, but your account has no seat on {p.pincode} yet.</p>
