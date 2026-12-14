@@ -8,6 +8,7 @@ export default async function sitemap() {
   const pins = await allPincodes().catch(() => []);
   return [
     { url: `${site}/`, changeFrequency: 'weekly' as const, priority: 1 },
+    { url: `${site}/calculator`, changeFrequency: 'monthly' as const, priority: 0.9 },
     ...pins.filter((p) => p.price_exclusive).map((p) => ({
       url: `${site}/p/${p.pincode}`, changeFrequency: 'weekly' as const, priority: 0.8,
     })),

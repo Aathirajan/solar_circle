@@ -19,6 +19,7 @@ export default function Nav({ signedIn, label, isAdmin }: { signedIn: boolean; l
         <div className="navlinks">
           <a href="#how">How it works</a>
           <a href="#pricing">Pricing</a>
+          <Link href="/calculator">Savings calculator</Link>
         </div>
         <div className="navright">
           {signedIn ? <Link href="/crm">Open CRM</Link> : <Link href="/login">Sign in</Link>}
@@ -33,6 +34,7 @@ export default function Nav({ signedIn, label, isAdmin }: { signedIn: boolean; l
         {logo}
         <div className="navlinks">
           <Link href="/" {...cur('/')}>Territories</Link>
+          <Link href="/calculator" {...cur('/calculator')}>Calculator</Link>
           {signedIn && <Link href="/crm" {...cur('/crm')}>CRM</Link>}
           {signedIn && <Link href="/account" {...cur('/account')}>Account</Link>}
           {isAdmin && <Link href="/admin" {...cur('/admin')}>Admin</Link>}
