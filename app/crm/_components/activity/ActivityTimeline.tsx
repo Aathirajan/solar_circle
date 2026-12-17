@@ -1,4 +1,5 @@
 import Link from 'next/link';
+import { stageNote } from '@/lib/crm-stages';
 
 /**
  * Presentational activity list. No data fetching, no actions, no auth —
@@ -22,12 +23,12 @@ const TYPE_LABEL: Record<string, string> = {
   call: 'Call',
   visit: 'Visit',
   whatsapp: 'WhatsApp',
-  stage_change: 'Stage change',
+  stage_change: 'Status',
   followup: 'Follow-up',
 };
 
 /** The conversion function writes a record id into its note; people only need to know what happened. */
-export const activityBody = (body: string) => body.replace(/^Converted from opportunity [0-9a-f-]{36}$/i, 'Lead started from a saved company');
+export const activityBody = (body: string) => stageNote(body.replace(/^Converted from opportunity [0-9a-f-]{36}$/i, 'Work on this lead started'));
 export function activityLabel(type: string): string {
   return TYPE_LABEL[type] ?? type;
 }

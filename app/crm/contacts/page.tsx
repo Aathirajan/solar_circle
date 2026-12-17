@@ -29,7 +29,7 @@ export default async function ContactsPage({
       <main className="wrap band">
         <h1>Contacts</h1>
         <p>
-          <Link href="/login">Sign in</Link> to view your contacts.
+          <Link href="/login?next=%2Fcrm%2Fcontacts">Sign in</Link> to view your contacts.
         </p>
       </main>
     );

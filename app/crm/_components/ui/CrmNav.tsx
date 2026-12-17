@@ -3,12 +3,10 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 
 const TABS = [
-  ['/crm', 'Overview'],
-  ['/crm/pipeline', 'Pipeline'],
+  ['/crm', 'Today'],
   ['/crm/leads', 'Leads'],
+  ['/crm/pipeline', 'Board'],
   ['/crm/contacts', 'Contacts'],
-  ['/crm/tasks', 'Tasks'],
-  ['/crm/activities', 'Activity'],
   ['/crm/brand', 'Brand kit'],
 ] as const;
 
@@ -18,9 +16,8 @@ export default function CrmNav() {
   return (
     <nav className="subnav" aria-label="CRM">
       <div className="wrap subnav-in">
-        <span className="subnav-t">CRM</span>
         {TABS.map(([href, label]) => {
-          const on = href === '/crm' ? path === '/crm' : path === href || path.startsWith(`${href}/`);
+          const on = href === '/crm' ? path === '/crm' || path === '/crm/activities' : path === href || path.startsWith(`${href}/`);
           return <Link key={href} href={href} aria-current={on ? 'page' : undefined}>{label}</Link>;
         })}
       </div>

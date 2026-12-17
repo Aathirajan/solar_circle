@@ -140,22 +140,6 @@ export function parseArchiveRecordInput(f: FormData): ArchiveRecordInput {
   return { orgId, kind, recordId };
 }
 
-export type ConvertOpportunityInput = {
-  orgId: string; opportunityId: string; ownerId: string | null;
-  contactId: string | null; idempotencyKey: string;
-};
-export function parseConvertOpportunityInput(f: FormData): ConvertOpportunityInput {
-  const orgId = reqUuid(f, 'org_id');
-  const opportunityId = reqUuid(f, 'opportunity_id', 'opportunity not found');
-  return {
-    orgId,
-    opportunityId,
-    ownerId: optUuid(s(f, 'owner_id')),
-    contactId: optUuid(s(f, 'contact_id')),
-    idempotencyKey: s(f, 'idempotency_key').slice(0, 200) || `lead-for:${opportunityId}`,
-  };
-}
-
 export type ConvertLeadToProjectInput = {
   orgId: string; leadId: string; idempotencyKey: string; confirmRepeat: boolean;
   estKwp: number | null; estValueInr: number | null; expectedCloseOn: string | null;
@@ -224,4 +208,27 @@ export function parseSetSolarInput(f: FormData): { orgId: string; leadId: string
   for (const k of DATE_FIELDS) if (f.has(k)) fields[k] = optDate(s(f, k));
   if (Object.keys(fields).length === 0) throw new Error('required details are missing');
   return { orgId: reqUuid(f, 'org_id'), leadId: reqUuid(f, 'lead_id', 'lead not found'), fields };
+}
+
+/** Which lead a call or status form is about: a CRM lead, or a pincode lead not started yet. */
+export function parseWorkTarget(f: FormData): { leadId: string } | { facilityLeadId: number } {
+  if (s(f, 'lead_id')) return { leadId: reqUuid(f, 'lead_id', 'lead not found, reload the page') };
+  const facilityLeadId = Number(s(f, 'facility_lead_id'));
+  if (!s(f, 'facility_lead_id') || !isPositiveInt(facilityLeadId)) throw new Error('lead not found, reload the page');
+  return { facilityLeadId };
+}
+
+export type ChangeStatusInput = { stage: string; lostReason: string | null;
+  contact: { name: string; phone: string | null; email: string | null } | null; deal: { valueInr: number; closeOn: string } | null };
+/** The new status, with whatever the form was asked to collect for it. Null parts were not filled in. */
+export function parseChangeStatusInput(f: FormData): ChangeStatusInput {
+  const stage = s(f, 'stage');
+  if (!isCrmStage(stage)) throw new Error('required: choose a status');
+  const lostReason = s(f, 'lost_reason').slice(0, 2000) || null;
+  if (stage === 'lost' && !lostReason) throw new Error('required: why the lead was lost');
+  const name = s(f, 'contact_name').slice(0, 200), phone = s(f, 'contact_phone').slice(0, 50) || null, email = s(f, 'contact_email').slice(0, 254) || null;
+  if (email && !isEmail(email)) throw new Error('contact email is invalid');
+  const valueInr = optNum(s(f, 'expected_value_inr').replace(/[,\s₹]/g, '')), closeOn = optDate(s(f, 'expected_close_on'));
+  if (valueInr !== null && valueInr <= 0) throw new Error('required: an expected value above zero');
+  return { stage, lostReason, contact: name && (phone || email) ? { name, phone, email } : null, deal: valueInr !== null && closeOn ? { valueInr, closeOn } : null };
 }

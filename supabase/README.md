@@ -34,6 +34,7 @@ On preview; not on production. Run in this order, as `postgres`, on a database t
 5. `16_deals_brand_proposals`: deal value, completing follow-ups, brand kits, proposals (undo with `16_rollback`)
 6. `18_lead_contacts`: several phones and emails per lead with their source page (undo with `18_rollback`). Applied to preview 2026-12-13 and loaded for Sivakasi.
 7. `19_solar_sales`: call results, interest, electricity bill, site details and dated steps to commissioning (undo with `19_rollback`, which deletes them). Applied to preview 2026-12-13. Must be applied before the app code that reads it is deployed. Check with `verify/19_solar_sales.sql`, which rolls itself back.
+8. `21_member_lead_access`: members may mark their own lead lost, and `crm_add_lead_contact` adds and links a contact in one step (undo with `21_rollback`). Applied to preview 2026-12-16. Must be applied before the app code that uses it is deployed: without it, changing a status to Interested fails. Check with `verify/21_member_lead_access.sql`, which rolls itself back.
 
 `17_public_access_hardening` is written but **not applied anywhere**. It stops the public API from serving `pincode_stats` (which holds list prices) and removes unused table grants; undo with `17_rollback`.
 

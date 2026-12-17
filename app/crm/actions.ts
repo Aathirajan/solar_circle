@@ -26,16 +26,18 @@ import { requireLeadAccess } from '../../lib/lead-access';
 import { requireOrgRole, audit } from '../../lib/authz';
 import { db } from '../../lib/supabase/admin';
 import { authClient } from '../../lib/supabase/server';
-import { convertLeadGate } from '../../lib/crm-stages';
+import { convertLeadGate, statusNeeds } from '../../lib/crm-stages';
+import { bucketFollowup } from './_components/activity/followups';
 import {
   parseSaveOpportunityInput,
+  parseWorkTarget,
+  parseChangeStatusInput,
   parseSetLeadStageInput,
   parseAssignLeadInput,
   parseLogActivityInput,
   parseLinkContactInput,
   parseCreateContactInput,
   parseArchiveRecordInput,
-  parseConvertOpportunityInput,
   parseConvertLeadToProjectInput,
   parseMergeContactsInput,
   parseSetDealInput,
@@ -44,7 +46,17 @@ import {
   parseSetSolarInput,
 } from '../../lib/crm-input';
 
-
+/** Stands in for ids while a form is checked before its lead exists. */
+const BLANK_ID = '00000000-0000-4000-8000-000000000000';
+const TEAMMATE = 'a teammate is working on this lead, ask them or an admin';
+/** A copy of the form about one known lead. */
+function withIds(f: FormData, orgId: string, leadId: string): FormData {
+  const out = new FormData();
+  for (const [k, v] of f.entries()) out.append(k, v);
+  out.set('org_id', orgId);
+  out.set('lead_id', leadId);
+  return out;
+}
 
 /** Session actor + role gate. Throws when signed out or out of role. */
 async function actorInOrg(orgId: string, roles: ('owner' | 'admin' | 'buyer')[]) {
@@ -75,7 +87,7 @@ async function assertBuyerOwnsLead(orgId: string, actorId: string, leadId: strin
   }
   const ownerId = (data as { owner_id: string | null } | null)?.owner_id;
   if (!ownerId || ownerId !== actorId) {
-    throw new Error('buyers may only move their assigned leads');
+    throw new Error(TEAMMATE);
   }
 }
 
@@ -126,25 +138,109 @@ export async function saveOpportunity(f: FormData) {
   return { ok: true, ...data };
 }
 
+/** Pages that show a lead's calls or status. */
+function refreshWork() {
+  revalidatePath('/crm', 'layout');
+  revalidatePath('/leads/[id]', 'page');
+  revalidatePath('/p/[pincode]', 'page');
+}
+
 /**
- * Save button entry point: finds (or opens) the caller's workspace and assigns
- * the opportunity to them. Returns errors instead of throwing, because thrown
- * messages are hidden from the browser in production builds.
+ * Put a pincode lead in the caller's CRM, or find the record it already has. Both
+ * RPCs return the existing row when repeated, so a double tap still gives one lead.
+ * The lead goes to whoever saved it first, otherwise to the caller.
  */
-export async function saveLead(leadId: number): Promise<{ ok: true; created: boolean } | { ok: false; error: string }> {
-  try {
-    const v = await crmViewer();
-    if (!v.userId) throw new Error('sign in first');
-    if (!v.orgId) throw new Error('your CRM could not be opened, try again');
-    const f = new FormData();
-    f.set('org_id', v.orgId);
-    f.set('facility_lead_id', String(leadId));
-    f.set('assigned_to', v.userId);
-    const r = await saveOpportunity(f);
-    return { ok: true, created: r.created };
-  } catch (e) {
-    return { ok: false, error: e instanceof Error ? e.message : 'save failed' };
+async function ensureLead(orgId: string, facilityLeadId: number): Promise<string> {
+  const { actorId, role } = await actorInOrg(orgId, ['owner', 'admin', 'buyer']);
+  const save = new FormData();
+  save.set('org_id', orgId); save.set('facility_lead_id', String(facilityLeadId)); save.set('assigned_to', actorId);
+  const opp = await saveOpportunity(save);
+  let owner: string | null = actorId;
+  if (!opp.created) {
+    const { data, error } = await (await authClient()).from('opportunities').select('assigned_to').eq('id', opp.opportunity_id).eq('org_id', orgId).maybeSingle();
+    if (error) {
+      console.error(`CRM saved lead read failed: ${error.message}`);
+      throw new Error('could not open this lead, try again');
+    }
+    owner = (data as { assigned_to: string | null } | null)?.assigned_to ?? null;
+    if (role === 'buyer' && owner !== actorId) throw new Error(TEAMMATE);
   }
+  const lead = await callRpc<{ lead_id: string; created: boolean; archived: boolean }>('crm_convert_opportunity', {
+    p_org_id: orgId, p_opportunity_id: opp.opportunity_id, p_owner_id: owner ?? actorId, p_contact_id: null, p_idempotency_key: `lead-for:${opp.opportunity_id}`,
+  });
+  if (lead.archived) throw new Error('lead is archived');
+  if (lead.created) await audit('opportunity.converted', { orgId, target: opp.opportunity_id });
+  return lead.lead_id;
+}
+
+/** The lead a work form is about. Forms send `lead_id` once it is in the CRM, `facility_lead_id` before; the workspace always comes from the session. */
+async function workLead(f: FormData): Promise<{ orgId: string; leadId: string }> {
+  const v = await crmViewer();
+  if (!v.userId) throw new Error('sign in first');
+  if (!v.orgId) throw new Error('your CRM could not be opened, try again');
+  const target = parseWorkTarget(f);
+  return { orgId: v.orgId, leadId: 'leadId' in target ? target.leadId : await ensureLead(v.orgId, target.facilityLeadId) };
+}
+
+/** One call from any list or page. Starts the lead if needed, and ticks off the follow-ups this call answers. */
+export async function recordCall(f: FormData): Promise<{ moved: boolean; followUpAt: string | null }> {
+  // Checked before the lead is started: a form with a mistake must not leave a record behind.
+  const { followUpAt } = parseLogCallInput(withIds(f, BLANK_ID, BLANK_ID));
+  const { orgId, leadId } = await workLead(f);
+  const form = withIds(f, orgId, leadId);
+  const { data: open, error } = await (await authClient()).from('crm_activities').select('id, body, due_at')
+    .eq('org_id', orgId).eq('lead_id', leadId).eq('type', 'followup').is('done_at', null).is('archived_at', null).limit(50);
+  if (error) console.error(`CRM open follow-ups read failed: ${error.message}`);
+  const { moved } = await logCall(form);
+  const answered = ((open || []) as { id: string; body: string; due_at: string | null }[])
+    .filter((a) => ['overdue', 'due-today'].includes(bucketFollowup(a.due_at)) || (followUpAt && a.body === 'Call again'));
+  const { actorId } = await actorInOrg(orgId, ['owner', 'admin', 'buyer']);
+  for (const a of answered) {
+    // The call is already saved. A follow-up left open stays visible in Today and can be ticked off there.
+    await callRpc('crm_complete_activity', { p_org_id: orgId, p_actor_user_id: actorId, p_activity_id: a.id }).catch(() => undefined);
+  }
+  refreshWork();
+  return { moved, followUpAt };
+}
+
+/**
+ * Change a lead's status from any list or page, saving what that status needs on the way:
+ * contact, then deal, then status. Each step is kept if a later one fails, so a second try
+ * asks only for what is still missing.
+ */
+export async function changeStatus(f: FormData): Promise<{ stage: string }> {
+  const input = parseChangeStatusInput(f);
+  const { orgId, leadId } = await workLead(f);
+  const { actorId, role } = await actorInOrg(orgId, ['owner', 'admin', 'buyer']);
+  const manager = role !== 'buyer';
+  if (input.stage === 'won' && !manager) throw new Error('only owners or admins can mark a lead as won');
+  const { data, error } = await (await authClient()).from('crm_leads').select('stage, contact_id, expected_value_inr, expected_close_on, owner_id')
+    .eq('id', leadId).eq('org_id', orgId).is('archived_at', null).maybeSingle();
+  if (error || !data) throw new Error('lead not found, reload the page');
+  const lead = data as { stage: string; contact_id: string | null; expected_value_inr: number | null; expected_close_on: string | null; owner_id: string | null };
+  if (!manager && lead.owner_id !== actorId) throw new Error(TEAMMATE);
+  if (lead.stage === input.stage) return { stage: lead.stage };
+  const ids = { p_org_id: orgId, p_actor_user_id: actorId, p_lead_id: leadId };
+  const needs = statusNeeds(input.stage, { hasContact: !!lead.contact_id, hasDeal: lead.expected_value_inr != null && !!lead.expected_close_on });
+  if (needs.includes('contact') && !input.contact) throw new Error('contact name is required, with a phone number or an email');
+  if (needs.includes('deal') && !input.deal) throw new Error('required: the expected value and the expected date');
+  if (needs.includes('contact') && input.contact) {
+    await callRpc('crm_add_lead_contact', { ...ids, p_display_name: input.contact.name, p_phone: input.contact.phone, p_email: input.contact.email });
+  }
+  if (needs.includes('deal') && input.deal) await callRpc('crm_set_deal', { ...ids, p_value_inr: input.deal.valueInr, p_close_on: input.deal.closeOn });
+  if (!lead.owner_id && manager && (input.stage === 'negotiation' || input.stage === 'won')) await callRpc('crm_assign_lead', { ...ids, p_owner_id: actorId });
+  if (input.stage === 'won') {
+    const won = withIds(new FormData(), orgId, leadId);
+    won.set('stage', 'negotiation'); won.set('idempotency_key', `project-for:${leadId}`);
+    if (lead.stage !== 'negotiation') await setLeadStage(won);
+    await convertLeadToProject(won);
+  } else {
+    const move = withIds(new FormData(), orgId, leadId);
+    move.set('stage', input.stage); move.set('lost_reason', input.lostReason ?? '');
+    await setLeadStage(move);
+  }
+  refreshWork();
+  return { stage: input.stage };
 }
 
 /** Deal value and expected close date (both needed before the Proposal stage). Buyers: assigned leads only. */
@@ -159,7 +255,7 @@ export async function setDeal(f: FormData) {
     p_value_inr: input.valueInr,
     p_close_on: input.closeOn,
   });
-  revalidatePath('/crm', 'layout');
+  refreshWork();
 }
 
 /** Record a call: its result, their interest and an optional follow-up, in one step. Buyers: assigned leads only. */
@@ -171,7 +267,7 @@ export async function logCall(f: FormData): Promise<{ moved: boolean }> {
     p_org_id: input.orgId, p_actor_user_id: actorId, p_lead_id: input.leadId, p_outcome: input.outcome,
     p_interest: input.interest, p_note: input.note, p_follow_up_at: input.followUpAt,
   });
-  revalidatePath('/crm', 'layout');
+  refreshWork();
   return { moved: !!data?.moved };
 }
 
@@ -181,7 +277,7 @@ export async function setSolar(f: FormData) {
   const { actorId, role } = await actorInOrg(input.orgId, ['owner', 'admin', 'buyer']);
   if (role === 'buyer') await assertBuyerOwnsLead(input.orgId, actorId, input.leadId);
   await callRpc('crm_set_solar', { p_org_id: input.orgId, p_actor_user_id: actorId, p_lead_id: input.leadId, p_fields: input.fields });
-  revalidatePath('/crm', 'layout');
+  refreshWork();
 }
 
 /** Tick off a follow-up. The RPC limits buyers to their own. */
@@ -193,16 +289,13 @@ export async function completeFollowup(f: FormData) {
     p_actor_user_id: actorId,
     p_activity_id: input.activityId,
   });
-  revalidatePath('/crm', 'layout');
+  refreshWork();
 }
 
 /** Advance (or owner/admin-correct) a lead stage. `won` is never issued here. */
 export async function setLeadStage(f: FormData) {
   const input = parseSetLeadStageInput(f);
   const { actorId, role } = await actorInOrg(input.orgId, ['owner', 'admin', 'buyer']);
-  if (input.stage === 'lost' && role !== 'owner' && role !== 'admin') {
-    throw new Error('only owners or admins set lost');
-  }
   if (role === 'buyer') await assertBuyerOwnsLead(input.orgId, actorId, input.leadId);
   const data = await callRpc<{ lead_id: string; stage: string }>('crm_set_stage', {
     p_org_id: input.orgId,
@@ -211,8 +304,7 @@ export async function setLeadStage(f: FormData) {
     p_stage: input.stage,
     p_lost_reason: input.lostReason,
   });
-  revalidatePath('/crm');
-  revalidatePath('/crm/pipeline');
+  refreshWork();
   return { ok: true, ...data };
 }
 
@@ -226,8 +318,7 @@ export async function assignLead(f: FormData) {
     p_lead_id: input.leadId,
     p_owner_id: input.ownerId,
   });
-  revalidatePath('/crm');
-  revalidatePath('/crm/tasks');
+  refreshWork();
   return { ok: true, ...data };
 }
 
@@ -246,9 +337,7 @@ export async function logActivity(f: FormData) {
     p_due_at: input.dueAt,
     p_occurred_at: input.occurredAt,
   });
-  revalidatePath('/crm');
-  revalidatePath('/crm/activities');
-  revalidatePath('/crm/tasks');
+  refreshWork();
   return { ok: true, ...data };
 }
 
@@ -263,7 +352,7 @@ export async function linkContact(f: FormData) {
     p_lead_id: input.leadId,
     p_contact_id: input.contactId,
   });
-  revalidatePath('/crm');
+  refreshWork();
   return { ok: true, ...data };
 }
 
@@ -296,31 +385,6 @@ export async function archiveRecord(f: FormData) {
     p_record_id: input.recordId,
   });
   revalidatePath('/crm');
-  return { ok: true, ...data };
-}
-
-/**
- * Owner/admin-only: convert an opportunity to a lead (09 RPC, no actor
- * parameter by design — the session gate above plus in-RPC org checks are
- * the enforcement). Wrapper `audit()` after success (best-effort; the 09
- * RPCs predate in-transaction audit).
- */
-export async function convertOpportunity(f: FormData) {
-  const input = parseConvertOpportunityInput(f);
-  await actorInOrg(input.orgId, ['owner', 'admin']);
-  const data = await callRpc<{ lead_id: string; created: boolean; archived: boolean }>(
-    'crm_convert_opportunity',
-    {
-      p_org_id: input.orgId,
-      p_opportunity_id: input.opportunityId,
-      p_owner_id: input.ownerId,
-      p_contact_id: input.contactId,
-      p_idempotency_key: input.idempotencyKey,
-    },
-  );
-  await audit('opportunity.converted', { orgId: input.orgId, target: input.opportunityId });
-  revalidatePath('/crm');
-  revalidatePath('/crm/pipeline');
   return { ok: true, ...data };
 }
 

@@ -8,6 +8,7 @@ import { inr } from '@/lib/format';
 import { payOffer } from '@/lib/payments';
 import { upiLink, upiPayee } from '@/lib/seats-pure';
 import { db } from '@/lib/supabase/admin';
+import { loginHref } from '@/lib/next-path';
 import { getViewer } from '@/lib/viewer';
 import { submitUpi } from './actions';
 
@@ -19,7 +20,7 @@ export default async function Pay({ params }: { params: Promise<{ pincode: strin
   const { pincode } = await params;
   if (!/^\d{6}$/.test(pincode)) notFound();
   const v = await getViewer();
-  if (!v.userId) redirect('/login');
+  if (!v.userId) redirect(loginHref(`/pay/${pincode}`));
   const offer = v.orgId ? await payOffer(v.orgId, pincode) : null;
   const payee = upiPayee();
   // `error` here means supabase/sql/20 is not applied: never take money we cannot record.

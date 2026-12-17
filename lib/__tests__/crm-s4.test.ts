@@ -6,14 +6,16 @@ const NOON = Date.parse('2026-08-12T12:00:00.000Z');
 
 describe('bucketFollowup (S4 due-date highlighting)', () => {
   it('flags past calendar days overdue', () => {
-    expect(bucketFollowup('2026-08-11T23:59:59.000Z', NOON)).toBe('overdue');
+    expect(bucketFollowup('2026-08-11T18:29:59.000Z', NOON)).toBe('overdue');
     expect(bucketFollowup('2026-06-01T00:00:00.000Z', NOON)).toBe('overdue');
-    expect(isOverdueBucket(bucketFollowup('2026-08-11T23:59:59.000Z', NOON))).toBe(true);
+    expect(isOverdueBucket(bucketFollowup('2026-08-11T18:29:59.000Z', NOON))).toBe(true);
   });
 
   it('buckets the same calendar day as due-today, never overdue', () => {
     expect(bucketFollowup('2026-08-12T00:00:00.000Z', NOON)).toBe('due-today');
-    expect(bucketFollowup('2026-08-12T23:59:59.000Z', NOON)).toBe('due-today');
+    expect(bucketFollowup('2026-08-12T18:29:59.000Z', NOON)).toBe('due-today');
+    // 02:00 in India on the 12th is still the 11th in UTC: a follow-up saved for the 12th is due today.
+    expect(bucketFollowup('2026-08-12T00:00:00.000Z', Date.parse('2026-08-11T20:30:00.000Z'))).toBe('due-today');
     expect(isOverdueBucket(bucketFollowup('2026-08-12T12:00:00.000Z', NOON))).toBe(false);
   });
 

@@ -1,9 +1,12 @@
 import Link from 'next/link';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { pincode as getPin, lead as getLead, verifications, roofFootprint, apolloContacts, leadContacts } from '@/lib/data';
 import { OTHER_SITE_KM, kmBetween, tidyAddress } from '@/lib/territory';
 import { SQFT_PER_M2 } from '@/lib/footprint-geo';
-import { getViewer, canSeePincode } from '@/lib/viewer';
+import { canSeePincode } from '@/lib/viewer';
+import { crmViewer } from '@/lib/workspace';
+import { loadRecord } from '@/lib/work-leads';
+import { loginHref } from '@/lib/next-path';
 import { num, inr, GRADE_COLOR } from '@/lib/format';
 import { yearlyKwh } from '@/lib/proposal-pure';
 import type { Metadata } from 'next';
@@ -19,7 +22,7 @@ const MAPS_EMBED = !!process.env.NEXT_PUBLIC_GOOGLE_MAPS_EMBED_KEY;
 import PinMap from '@/components/PinMap';
 import LeadBadges from '@/components/LeadBadges';
 import StatusPage from '@/components/StatusPage';
-import SaveOpportunityButton from '@/app/crm/_components/save/SaveOpportunityButton';
+import LeadWorkspace from '@/app/crm/_components/work/LeadWorkspace';
 import { submitVerification } from './actions';
 
 export const dynamic = 'force-dynamic';
@@ -30,25 +33,30 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const id = Number((await params).id);
   const saved = (await searchParams).v;
   if (!Number.isInteger(id) || id < 0) notFound();
-  const [l, v] = await Promise.all([getLead(id), getViewer()]);
+  const [l, v] = await Promise.all([getLead(id), crmViewer()]);
   if (!l || !canSeePincode(v, l.pincode)) {
     // Same answer for a lead that does not exist: a visitor cannot probe which ids are real or where they are.
     if (v.isAdmin) notFound();
+    // A lead they already worked stays open to them after the seat ends: their own notes, without our data.
+    const own = v.orgId ? await loadRecord(v.orgId, { facilityId: id }).catch(() => null) : null;
+    if (own) redirect(`/crm/leads/${own.id}`);
     return (<StatusPage code="Locked · subscribers only" title="This lead is locked"
       body={v.userId
         ? 'Your account has no seat on the pincode this lead is in. Reserve a territory to unlock its leads.'
         : 'Leads are visible to subscribed accounts only. Sign in, or reserve a territory.'}
       actions={v.userId
         ? [{ href: '/#territories', label: 'See territories', primary: true }]
-        : [{ href: '/login', label: 'Sign in', primary: true }, { href: '/#territories', label: 'See territories' }]} />);
+        : [{ href: loginHref(`/leads/${id}`), label: 'Sign in', primary: true }, { href: '/#territories', label: 'See territories' }]} />);
   }
-  const [pin, checks, fp, contact, apollo, extra] = await Promise.all([
+  const [pin, checks, fp, contact, apollo, extra, record] = await Promise.all([
     getPin(l.pincode),
     verifications(l.lead_id),
     l.roof_id != null ? roofFootprint(l.roof_id) : Promise.resolve(null),
     placeContact(l.place_id),
     apolloContacts(l.lead_id),
     leadContacts(l.lead_id),
+    // `undefined` means it could not be read: say so, rather than show a started lead as new.
+    v.orgId ? loadRecord(v.orgId, { facilityId: l.lead_id }).catch((e: unknown) => { console.error(`lead record failed: ${e instanceof Error ? e.message : e}`); return undefined; }) : undefined,
   ]);
   const away = pin && kmBetween(pin, { lat: l.roof_lat, lng: l.roof_lng });
   const address = l.address ? tidyAddress(l.address) : null;
@@ -60,14 +68,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const words = (s?: string | null) => (s ? s.toLowerCase().replace(/_/g, ' ') : '');
   const join = (...parts: (string | null | undefined | false)[]) => parts.filter(Boolean).join(' · ');
   const roofSqft = fp?.area_m2 ? Math.round(fp.area_m2 * SQFT_PER_M2) : l.roof_sqft;
-  // Next step: derived only from what is already on record — never invented.
-  const next = l.satellite_grade === 'Already solar'
-    ? { tone: 'warn', text: 'Satellite review shows existing solar on this roof. Confirm on the satellite view before calling; it may only suit an expansion.' }
-    : l.satellite_grade === 'Not a target'
-      ? { tone: 'warn', text: 'Satellite review marked this roof as not a target. Check the reason under Roof and listing before spending time on it.' }
-      : !l.existing_solar && hasRoof
-        ? { tone: 'do', text: 'Look at the roof on the satellite view for existing panels, record what you see, then save it to your CRM and call.' }
-        : { tone: 'do', text: 'Save it to your CRM, assign an owner and book the first call.' };
+  const warning = l.satellite_grade === 'Already solar' ? 'Satellite review shows solar on this roof already. Confirm on the satellite view before calling; it may only suit an expansion.'
+    : l.satellite_grade === 'Not a target' ? 'Satellite review marked this roof as not suitable. Check the reason under Roof and listing before spending time on it.' : null;
   const closed = l.google_status === 'CLOSED_PERMANENTLY' ? 'Google Maps lists this business as permanently closed. Confirm before calling.'
     : l.google_status === 'CLOSED_TEMPORARILY' ? 'Google Maps lists this business as temporarily closed. Confirm before calling.' : null;
   const c = contact?.contact;
@@ -77,8 +79,8 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
   const moreEmails = extra.filter((x) => x.kind === 'email');
   const anyPhone = shown.size > 0 || morePhones.length > 0;
   return (
-    <main className="wrap band lead-page">
-      <p className="crumb"><Link href="/">Territories</Link> / <Link href={`/p/${l.pincode}`}>{l.pincode} · {l.corporation}</Link> / Lead</p>
+    <main className="wrap band lead-page crm-page has-workbar">
+      <p className="crumb"><Link href="/crm/leads">Leads</Link> / <Link href={`/p/${l.pincode}`}>{l.pincode} · {l.corporation}</Link></p>
 
       {/* 1. Who this is */}
       <div className="pagehead">
@@ -88,25 +90,22 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
           {address && <p className="lede">{address}</p>}
           <div className="badges"><LeadBadges l={l} /></div>
         </div>
-        <div className="actions">{v.userId && <Link className="btn primary small" href={`/leads/${l.lead_id}/proposal`}>Create proposal</Link>}<SaveOpportunityButton signedIn={!!v.userId} facilityLeadId={l.lead_id} /></div>
       </div>
       {away != null && away > OTHER_SITE_KM && <p className="callout" role="note">The roof matched to this company is about {num(away)} km from {l.pincode}, so it is probably another of its sites. Confirm which site you are quoting for.</p>}
       {closed && <p className="callout" role="note">{closed}</p>}
+      {warning && <p className="callout" role="note">{warning}</p>}
 
-      {/* 2. The numbers that decide whether to call */}
+      {/* 2. Work it: call, status, next step, history */}
+      {record === undefined ? <p className="err" role="alert">Calls and status could not be loaded just now. Reload the page to try again.</p>
+        : <LeadWorkspace v={v} facility={l} record={record} name={title} />}
+
+      {/* 3. The roof in numbers */}
       <div className="metrics lead-metrics">
         <div><b>{l.verified_grade}</b><span>verified grade (score {num(l.verified_score)})</span></div>
         <div className="k-det"><b>{roofSqft ? num(roofSqft) : '–'}</b><span>building footprint, sq ft</span></div>
         <div className="k-est"><b>{est(l.planning_kwp)}</b><span>planning capacity, kWp</span></div>
         <div className="k-est"><b>{est(yearlyKwh(l.planning_kwp))}</b><span>energy a year, kWh</span></div>
       </div>
-
-      {/* 3. What to do next */}
-      <aside className={`nextstep ${next.tone === 'warn' ? 'callout' : 'panel'}`} aria-label="Suggested next step">
-        <p className="eyebrow" style={{ color: next.tone === 'warn' ? 'var(--warn)' : undefined }}>Next step</p>
-        <p style={{ margin: 0 }}>{next.text}</p>
-        <p className="nextstep-go">{hasRoof ? <><a href="#roof">See the roof ↓</a> · <a href="#verify">Record a roof check ↓</a></> : <a href="#roof">See the location ↓</a>}</p>
-      </aside>
 
       {/* 4. How to reach them, beside the roof */}
       <div className="two lead-main">
@@ -237,7 +236,6 @@ export default async function LeadPage({ params, searchParams }: { params: Promi
         </section>)}
 
       {/* 7. Sources */}
-      {v.userId && <p className="note" style={{ marginTop: 16 }}>Save to CRM keeps one record per lead; saving twice keeps the same record.</p>}
       <p className="note" style={{ marginTop: 16 }}>Company data from Udyam and the MCA company master (data.gov.in). Listing status from Google Maps. Building outline from Google Open Buildings (CC BY 4.0); estate names © OpenStreetMap contributors. Capacity and yearly energy are planning estimates, partly from the Google Solar API; confirm on site. {fp?.source?.attribution || ''}</p>
     </main>
   );

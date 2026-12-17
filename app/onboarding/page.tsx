@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { loginHref } from '@/lib/next-path';
 import { getViewer } from '@/lib/viewer';
 import ActionForm from '@/components/ActionForm';
 import { createMyOrg } from './actions';
@@ -10,7 +11,7 @@ export const metadata = { title: 'Set up your company · SolarCircle', robots: {
 /** First-run workspace setup: one company profile, then straight to the account. */
 export default async function Onboarding() {
   const v = await getViewer();
-  if (!v.userId) redirect('/login');
+  if (!v.userId) redirect(loginHref('/onboarding'));
   if (v.isAdmin) redirect('/admin');
   if (v.orgId && !v.personal) redirect('/account');
   return (

@@ -3,6 +3,7 @@ import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { lead as getLead, roofFootprint, apolloContacts } from '@/lib/data';
 import { SQFT_PER_M2 } from '@/lib/footprint-geo';
+import { loginHref } from '@/lib/next-path';
 import { canSeePincode } from '@/lib/viewer';
 import { crmViewer } from '@/lib/workspace';
 import { ourBrand, savedBrandKit, savedProposal } from '@/lib/proposal';
@@ -39,7 +40,7 @@ export default async function ProposalPage({ params }: Params) {
     if (v.isAdmin) notFound();
     return (
     <StatusPage code="Locked · subscribers only" title="This lead is locked" body="Proposals can be made for leads in territories your account has a seat on."
-      actions={v.userId ? [{ href: '/#territories', label: 'See territories', primary: true }] : [{ href: '/login', label: 'Sign in', primary: true }]} />);
+      actions={v.userId ? [{ href: '/#territories', label: 'See territories', primary: true }] : [{ href: loginHref(`/leads/${id}/proposal`), label: 'Sign in', primary: true }]} />);
   }
 
   const loaded = v.orgId

@@ -11,7 +11,7 @@ import { useSettle } from './use-settle';
  * "Saving…" although the save had worked. Awaiting the action itself does not depend on
  * the page refresh. It also keeps what was typed when saving fails, and ignores double clicks.
  */
-export function useFormAction(action: (prev: FormResult, f: FormData) => Promise<FormResult>, onOk?: (form: HTMLFormElement) => void) {
+export function useFormAction(action: (prev: FormResult, f: FormData) => Promise<FormResult>, onOk?: (form: HTMLFormElement, message: string) => void) {
   const [state, setState] = useState<FormResult>(null);
   const [pending, setPending] = useState(false);
   const busy = useRef(false);
@@ -27,7 +27,7 @@ export function useFormAction(action: (prev: FormResult, f: FormData) => Promise
       // `undefined` when the action redirects: the router is already leaving this page.
       const r = (await action(null, data)) ?? null;
       setState(r);
-      if (r?.ok) { onOk?.(form); settle(); }
+      if (r?.ok) { onOk?.(form, r.message); settle(); }
     } catch {
       setState({ ok: false, message: 'No connection, or the site was just updated. Reload the page and try again.' });
     } finally {

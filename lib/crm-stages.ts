@@ -3,7 +3,7 @@
  * imports — safe for server actions, pages, and unit tests.
  *
  * Transition TRUTH lives in the `crm_set_stage` RPC
- * (supabase/sql/12_crm_mutations.sql); this file mirrors it for friendly
+ * (supabase/sql/12_crm_mutations.sql, changed by 21); this file mirrors it for friendly
  * UI gating and pre-validation. The RPC re-enforces every rule below, so a
  * drift here can only soften messages, never widen access.
  *
@@ -36,9 +36,9 @@ export const CRM_STAGE_INDEX: Record<CrmStage, number> = {
 export const CRM_STAGE_LABEL: Record<CrmStage, string> = {
   new: 'New',
   contacted: 'Contacted',
-  qualified: 'Qualified',
-  proposal: 'Proposal',
-  negotiation: 'Negotiation',
+  qualified: 'Interested',
+  proposal: 'Quote sent',
+  negotiation: 'Closing',
   won: 'Won',
   lost: 'Lost',
 };
@@ -73,7 +73,7 @@ export function allowedStageTargets(from: string): CrmStage[] {
 /**
  * Buyer forward-only rule mirror (RPC-enforced in `crm_set_stage`):
  * the target index must be strictly greater than the current index and the
- * target must be neither `won` nor `lost`. Lead ownership
+ * target must not be `won`. Lead ownership
  * (`owner_id = actor`) is enforced in-RPC alongside this; pass both ids here
  * so the UI can gate without a row fetch. Unknown stages never pass.
  */
@@ -88,13 +88,8 @@ export function buyerStageAllowed(
   if (oldIdx < 0 || newIdx < 0) return false;
   if (ownerId !== actorId) return false;
   if (newIdx <= oldIdx) return false;
-  if (target === 'won' || target === 'lost') return false;
+  if (target === 'won') return false;
   return true;
-}
-
-/** `lost` is owner/admin-only and always needs a reason (RPC-enforced). */
-export function lostRequiresAdmin(role: string): boolean {
-  return role !== 'owner' && role !== 'admin';
 }
 
 export type StageGateContext = {
@@ -168,3 +163,32 @@ export function convertLeadGate(lead: ConvertGateContext): string | null {
   if (!lead.ownerId) return 'negotiation requires an owner';
   return null;
 }
+
+/** Who is using the CRM. `manager` is an owner or admin, or someone working on their own. */
+export type CrmMe = { userId: string; manager: boolean };
+
+/**
+ * The statuses this person can pick for a lead, in order. `won` is offered to managers:
+ * the action behind it goes through the project conversion, never a direct write.
+ * A lead nobody has started (`ownerId` undefined) will belong to whoever starts it.
+ */
+export function statusChoices(stage: string, ownerId: string | null | undefined, me: CrmMe): CrmStage[] {
+  const owner = ownerId === undefined ? me.userId : ownerId;
+  const open = isCrmStage(stage) && !isTerminalStage(stage);
+  const list = allowedStageTargets(stage).filter((s) => me.manager || buyerStageAllowed(stage, s, owner, me.userId));
+  return me.manager && open ? [...list.filter((s) => s !== 'lost'), 'won', 'lost'] : list;
+}
+
+export type StatusNeed = 'contact' | 'deal' | 'reason';
+/** What the status form still has to ask for. Mirrors stageFieldGate and convertLeadGate. */
+export function statusNeeds(target: string, lead: { hasContact: boolean; hasDeal: boolean }): StatusNeed[] {
+  if (target === 'lost') return ['reason'];
+  const out: StatusNeed[] = [];
+  if ((target === 'qualified' || target === 'won') && !lead.hasContact) out.push('contact');
+  if ((target === 'proposal' || target === 'won') && !lead.hasDeal) out.push('deal');
+  return out;
+}
+
+/** Stage names inside history entries written by the database ("Stage set to qualified"). */
+export const stageNote = (body: string) =>
+  body.replace(/^Stage set to (\w+)$/, (all, s: string) => (isCrmStage(s) ? `Status changed to ${CRM_STAGE_LABEL[s]}` : all));

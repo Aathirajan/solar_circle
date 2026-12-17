@@ -13,7 +13,7 @@ import ConfirmButton from '@/components/ConfirmButton';
 export const dynamic = 'force-dynamic';
 export default async function Admin() {
   const v = await getViewer();
-  if (!v.isAdmin) redirect(v.userId ? '/account' : '/login');
+  if (!v.isAdmin) redirect(v.userId ? '/account' : '/login?next=%2Fadmin');
   const d = db();
   const [reqs, orgs, subs, members, runs, usage, due, stats, pays] = await Promise.all([
     d.from('reservation_requests').select('*').order('created_at', { ascending: false }).limit(100),

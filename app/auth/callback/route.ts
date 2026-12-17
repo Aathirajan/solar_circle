@@ -1,6 +1,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import type { EmailOtpType } from '@supabase/supabase-js';
 import { authClient } from '@/lib/supabase/server';
+import { AFTER_SIGN_IN, NEXT_COOKIE, readNext } from '@/lib/next-path';
 
 const LINK_TYPES: EmailOtpType[] = ['email', 'magiclink', 'signup', 'invite'];
 
@@ -30,5 +31,8 @@ export async function GET(req: NextRequest) {
     console.error(`auth callback failed: ${e instanceof Error ? e.message : e}`);
     return NextResponse.redirect(new URL('/login?e=auth', url.origin));
   }
-  return NextResponse.redirect(new URL('/account', url.origin));
+  // Back to the page they were opening; otherwise their list of who to call.
+  const done = NextResponse.redirect(new URL(readNext(req.cookies.get(NEXT_COOKIE)?.value) ?? AFTER_SIGN_IN, url.origin));
+  done.cookies.delete(NEXT_COOKIE);
+  return done;
 }

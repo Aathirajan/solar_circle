@@ -1,139 +1,53 @@
 import Link from 'next/link';
-import { Suspense } from 'react';
-import { crmViewer } from '../../../lib/workspace';
-import { authClient } from '../../../lib/supabase/server';
-import { CRM_STAGES, CRM_STAGE_LABEL } from '../../../lib/crm-stages';
-import { groupLeadsByStage, type S3Lead } from './helpers';
-import { crmName, type OppEmbed } from '../../../lib/crm-names';
-import { INTEREST, labelOf, oneSolar } from '../../../lib/crm-solar';
+import { CRM_STAGES, CRM_STAGE_LABEL } from '@/lib/crm-stages';
+import { INTEREST, labelOf } from '@/lib/crm-solar';
+import { inr } from '@/lib/format';
+import { crmMe, leadHref, loadWork, phonesFor, teamNames } from '@/lib/work-leads';
+import { isDue, sortWork } from '@/lib/work-leads-pure';
+import { crmViewer } from '@/lib/workspace';
+import { CrmFailed, CrmSignIn } from '../_components/ui/CrmGate';
+import LeadActions from '../_components/work/LeadActions';
+import { actLead } from '../_components/work/LeadList';
+import { groupLeadsByStage } from './helpers';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Board · SolarCircle', robots: { index: false } };
 
-type LeadRow = S3Lead & {
-  owner_id: string | null;
-  opportunities: OppEmbed | null;
-  crm_solar: { interest: string | null; monthly_bill_inr: number | null } | null;
-};
+async function load(v: Awaited<ReturnType<typeof crmViewer>>) {
+  const [leads, me, team] = await Promise.all([loadWork(v), crmMe(v.userId!, v.orgId), teamNames(v.orgId, v.personal)]);
+  const started = sortWork(leads.filter((l) => l.leadId));
+  // Numbers only fill in the contact form when a card moves to Interested.
+  return { me, team, started, untouched: leads.length - started.length, phones: await phonesFor(v, started.filter((l) => !l.hasContact)) };
+}
 
-/** S3: org pipeline kanban. Reads go through the authenticated client so RLS
- * enforces tenant boundaries; failures render as errors (fail closed), never
- * as an empty board. Mutations are never issued here — stage moves happen on
- * the lead detail page via the `setLeadStage` server action only. `won` is
- * display-only: it is settable ONLY by project conversion, never offered. */
-export default async function PipelinePage() {
+/** Leads being worked, by status. Companies nobody has called yet stay in Leads, or the first column would be hundreds long. */
+export default async function BoardPage() {
   const v = await crmViewer();
-  if (!v.userId) {
-    return (
-      <main className="wrap band">
-        <h1>Pipeline</h1>
-        <p>
-          <Link href="/login">Sign in</Link> to view your pipeline.
-        </p>
-      </main>
-    );
-  }
-  if (!v.orgId) {
-    return (
-      <main className="wrap band">
-        <h1>Pipeline</h1>
-        <p className="note">Your CRM could not be opened just now. Reload the page; if it keeps happening, contact SolarCircle.</p>
-      </main>
-    );
-  }
-  const orgId = v.orgId;
-  const userId = v.userId;
-
+  if (!v.userId) return <CrmSignIn title="Board" next="/crm/pipeline" />;
+  if (!v.orgId) return <CrmFailed title="Board" />;
+  const d = await load(v).catch((e: unknown) => { console.error(`Board could not load: ${e instanceof Error ? e.message : e}`); return null; });
+  if (!d) return <CrmFailed title="Board" />;
+  const groups = groupLeadsByStage(d.started);
   return (
     <main className="wrap band crm-page">
-      <p className="crumb">
-        <Link href="/crm">← CRM overview</Link> · <Link href="/crm/leads">Lead list</Link>
-      </p>
-      <h1>Pipeline · {v.personal ? 'My workspace' : v.orgName || 'Your company'}</h1>
-      <Suspense fallback={<BoardSkeleton />}>
-        <PipelineBoard orgId={orgId} userId={userId} />
-      </Suspense>
-    </main>
-  );
-}
-
-function BoardSkeleton() {
-  return (
-    <div className="scroll" aria-label="Loading pipeline">
-      <div className="lanes">
+      <div className="pagehead"><div><h1>Board</h1><p className="lede">Leads you have started. Press a status to change it.</p></div>
+        {d.untouched > 0 && <div className="actions"><Link className="btn" href="/crm/leads?stage=new&calls=none">{d.untouched.toLocaleString('en-IN')} not started yet</Link></div>}</div>
+      <div className="scroll" tabIndex={0} role="region" aria-label="Leads by status"><div className="lanes">
         {CRM_STAGES.map((stage) => (
-          <div key={stage} className="lane">
-            <div className="skel" style={{ height: 16, width: '60%', marginBottom: 12 }} />
-            <div className="skel" style={{ height: 44, marginBottom: 8 }} />
-            <div className="skel" style={{ height: 44 }} />
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-async function PipelineBoard({ orgId, userId }: { orgId: string; userId: string }) {
-  const client = await authClient();
-  const { data, error } = await client
-    .from('crm_leads')
-    .select('id, stage, owner_id, created_at, opportunities!opportunity_id(facility_lead_id, snapshot), crm_solar(interest, monthly_bill_inr)')
-    .eq('org_id', orgId)
-    .is('archived_at', null)
-    .order('created_at', { ascending: false })
-    .limit(500);
-
-  if (error) {
-    console.error(`CRM pipeline read failed: ${error.message}`);
-    return <p className="err" role="alert">Your pipeline could not be loaded. Reload the page to try again.</p>;
-  }
-
-  const leads = ((data || []) as unknown as LeadRow[]).filter((l) => l && typeof l.id === 'string');
-  if (leads.length === 0) {
-    return (
-      <p className="note">
-        No active leads yet. Press Start lead on a saved company in the CRM overview and it appears here.
-      </p>
-    );
-  }
-
-  const groups = groupLeadsByStage(leads);
-
-  return (
-    <div className="scroll">
-      <div className="lanes">
-        {CRM_STAGES.map((stage) => {
-          const cards = groups[stage];
-          return (
-            <section key={stage} className="lane" aria-label={`${CRM_STAGE_LABEL[stage]} column`}>
-              <h2>
-                {CRM_STAGE_LABEL[stage]} <span className="num">{cards.length}</span>
-              </h2>
-              {cards.length === 0 ? (
-                <p className="note">No leads</p>
-              ) : (
-                <ul>
-                  {cards.map((lead) => (
-                    <li key={lead.id}>
-                      <Link href={`/crm/leads/${lead.id}`} className="strong">
-                        {crmName(lead.opportunities, lead.id)}
-                      </Link>
-                      <span className="sub">
-                        {lead.owner_id === userId
-                          ? 'assigned to you'
-                          : lead.owner_id
-                            ? 'assigned'
-                            : 'unassigned'}
-                      </span>
-                      {oneSolar(lead.crm_solar)?.interest && <span className="sub">{labelOf(INTEREST, oneSolar(lead.crm_solar)?.interest)}</span>}
-                      {oneSolar(lead.crm_solar)?.monthly_bill_inr != null && <span className="sub">Bill ₹{Number(oneSolar(lead.crm_solar)?.monthly_bill_inr).toLocaleString('en-IN')}</span>}
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </section>
-          );
-        })}
-      </div>
-    </div>
+          <section key={stage} className="lane" aria-label={CRM_STAGE_LABEL[stage]}>
+            <h2>{CRM_STAGE_LABEL[stage]} <span className="num">{groups[stage].length}</span></h2>
+            {groups[stage].length === 0 ? <p className="note">No leads</p> : <ul>{groups[stage].map((l) => {
+              const href = leadHref(v, l);
+              return (
+                <li key={l.key}>
+                  {href ? <Link href={href} className="strong">{l.name}</Link> : <b className="strong">{l.name}</b>}
+                  <span className="sub">{[labelOf(INTEREST, l.interest), l.value != null && inr(l.value), l.ownerId && l.ownerId !== v.userId && `With ${d.team[l.ownerId] ?? 'a teammate'}`].filter(Boolean).join(' · ')}</span>
+                  {isDue(l) && <span className="badge warn">Follow-up due</span>}
+                  <LeadActions statusOnly lead={actLead(l)} phones={d.phones.get(l.key) ?? []} me={d.me} />
+                </li>);
+            })}</ul>}
+          </section>))}
+      </div></div>
+    </main>
   );
 }

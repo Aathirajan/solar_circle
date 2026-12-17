@@ -1,5 +1,6 @@
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
+import { loginHref } from '@/lib/next-path';
 import { getViewer } from '@/lib/viewer';
 import { db } from '@/lib/supabase/admin';
 import { inr } from '@/lib/format';
@@ -13,7 +14,7 @@ const ROLE: Record<string, string> = { owner: 'Owner', admin: 'Admin', buyer: 'M
 export const dynamic = 'force-dynamic';
 export default async function Account() {
   const v = await getViewer();
-  if (!v.userId) redirect('/login');
+  if (!v.userId) redirect(loginHref('/account'));
   const subs = v.orgId ? (await db().from('subscriptions').select('id, pincode, seat, price_monthly, status, starts_on, ends_on, pincodes(corporation, tier)').eq('org_id', v.orgId).order('pincode').order('created_at', { ascending: false })).data || [] : [];
   const reqs = v.userId ? (await db().from('reservation_requests').select('pincode, seat, company, status, created_at').eq('user_id', v.userId).order('created_at', { ascending: false }).limit(20)).data || [] : [];
   const team = v.orgId ? (await db().from('members').select('email, role').eq('org_id', v.orgId).order('email')).data || [] : [];
@@ -23,7 +24,7 @@ export default async function Account() {
     <main className="wrap band">
       <header className="pagehead"><div><p className="eyebrow">Account</p><h1>{(!v.personal && v.orgName) || 'Your account'}</h1>
         <p className="lede">Signed in as {v.email}{v.isAdmin ? ' · admin' : ''}</p></div>
-        {<div className="actions"><Link className="btn" href="/crm">Open CRM</Link><Link className="btn" href="/">Territories</Link></div>}</header>
+        {<div className="actions"><Link className="btn" href="/crm">My leads</Link><Link className="btn" href="/">Territories</Link></div>}</header>
       {(!v.orgId || v.personal) && !v.isAdmin && <p>You can use the CRM on your own. Set up a company only to share it with teammates; your CRM records move with you. <Link href="/onboarding" className="btn" style={{ marginLeft: 8 }}>Set up a company</Link></p>}
       {reqs.length > 0 && <>
         <h2 className="h-sec">Your reservation requests</h2>

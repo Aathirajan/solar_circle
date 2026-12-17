@@ -1,4 +1,5 @@
 import 'server-only';
+import { cache } from 'react';
 import { isPlaceId, parsePlaceContact, placeListingUrl, type PlaceContact } from './place-contact-pure';
 
 const DETAILS_URL = 'https://places.googleapis.com/v1/places/';
@@ -11,8 +12,9 @@ const FIELD_MASK = 'nationalPhoneNumber,internationalPhoneNumber,websiteUri,goog
  *
  * Returns { live: false } with just the listing link when no key is set or the call fails,
  * so the page always has something to show. Never throws and never logs the key.
+ * Cached per request: a lead page needs it twice, and the lookup is billed.
  */
-export async function placeContact(placeId: string | null | undefined): Promise<{ live: boolean; contact: PlaceContact } | null> {
+export const placeContact = cache(async (placeId: string | null | undefined): Promise<{ live: boolean; contact: PlaceContact } | null> => {
   if (!isPlaceId(placeId)) return null;
   const fallback = { live: false, contact: { phone: null, phoneIntl: null, website: null, mapsUrl: placeListingUrl(placeId) } };
   const key = process.env.GOOGLE_PLACES_API_KEY;
@@ -33,4 +35,4 @@ export async function placeContact(placeId: string | null | undefined): Promise<
     console.error(`place contact lookup failed: ${e instanceof Error ? e.name : 'error'}`);
     return fallback;
   }
-}
+});

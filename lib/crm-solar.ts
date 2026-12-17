@@ -7,7 +7,7 @@
 export const CALL_OUTCOME = {
   connected: 'Spoke to them', callback: 'Asked to call back', no_answer: 'No answer', switched_off: 'Switched off or busy', wrong_number: 'Wrong number',
 } as const;
-export const INTEREST = { hot: 'Very interested', warm: 'Interested', cold: 'Not sure yet', not_interested: 'Not interested' } as const;
+export const INTEREST = { hot: 'Very interested', warm: 'Somewhat interested', cold: 'Not sure yet', not_interested: 'Not interested' } as const;
 export const TIMELINE = { now: 'As soon as possible', '3_months': 'Within 3 months', '6_months': 'Within 6 months', later: 'Later' } as const;
 export const FINANCE = { own_funds: 'Own funds', loan: 'Bank loan', opex: 'Pay per unit (OPEX / PPA)', undecided: 'Not decided' } as const;
 export const CONNECTION = { ht: 'HT (high tension)', lt: 'LT (low tension)' } as const;
@@ -58,21 +58,22 @@ export function summarizeCalls(rows: CallRow[]): Map<string, CallSummary> {
 /** The one thing to do now. Follows the cycle: reach them, qualify, bill, visit, proposal, close, deliver. */
 export function nextStep(x: { stage: string; calls?: CallSummary; solar: Partial<CrmSolar> | null; hasContact: boolean }): string {
   const s = x.solar ?? {}, c = x.calls;
-  if (x.stage === 'lost') return 'This lead is lost. Reopen it to Qualified if they come back.';
+  if (x.stage === 'lost') return 'This lead is lost. If they come back, an owner or admin can move it to Interested.';
   if (x.stage === 'won') {
     const step = DELIVERY_STEPS.find(([k]) => !s[k]);
     return step ? `Project won. Next: ${step[1].replace(/^[A-Z](?=[a-z])/, (a) => a.toLowerCase())}.` : 'Everything is done. Ask for a referral and offer a maintenance contract.';
   }
-  if (s.interest === 'not_interested') return 'They said they are not interested. Move the lead to Lost with the reason, or set a follow-up for later.';
+  if (s.interest === 'not_interested') return 'They said they are not interested. Mark the lead Lost with the reason, or set a follow-up for later.';
+  if (x.stage === 'proposal' || x.stage === 'negotiation') return 'Follow up on the quote: answer questions, agree the price and get the agreement signed.';
   if (x.stage === 'new' && !c) return 'Make the first call and record how it went.';
   if (c?.lastOutcome === 'wrong_number' && !c.spoke) return 'That number was wrong. Try another number from the list.';
   if (x.stage === 'new' && !c?.spoke) return 'Nobody has been reached yet. Try again at another time, or use another number.';
   if (!s.interest) return 'Find out how interested they are, and who decides.';
   if (s.monthly_bill_inr == null && s.monthly_units == null && !s.bill_received_on) return 'Ask for the latest electricity bill: it gives the amount, the units and the sanctioned load.';
-  if (!x.hasContact) return 'Link the person who decides as the contact, so the lead can move to Qualified.';
+  if (!x.hasContact) return 'Change the status to Interested and add the person who decides as the contact.';
   if (!s.site_visit_on) return 'Book a site visit to check the roof, shadows and the electrical room.';
-  if (!s.proposal_sent_on) return 'Prepare the proposal and send it.';
-  return 'Follow up on the proposal: answer questions, agree the price and get the agreement signed.';
+  if (!s.proposal_sent_on) return 'Prepare the quote and send it, then change the status to Quote sent.';
+  return 'Change the status to Quote sent, then follow up until the agreement is signed.';
 }
 
 export type SizeHint = { kwp: number; limit: 'usage' | 'roof' | 'load'; units: number } | null;

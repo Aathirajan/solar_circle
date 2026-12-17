@@ -7,7 +7,6 @@ import {
   crmStageIndex,
   isCrmStage,
   isTerminalStage,
-  lostRequiresAdmin,
   stageFieldGate,
   convertLeadGate,
 } from '../crm-stages';
@@ -69,11 +68,12 @@ describe('buyer forward-only rule', () => {
     expect(buyerStageAllowed('contacted', 'negotiation', owner, owner)).toBe(true);
   });
 
-  it('denies backward, same-stage, won, and lost targets', () => {
+  it('denies backward, same-stage and won targets, and allows lost', () => {
     expect(buyerStageAllowed('proposal', 'contacted', owner, owner)).toBe(false);
     expect(buyerStageAllowed('proposal', 'proposal', owner, owner)).toBe(false);
     expect(buyerStageAllowed('negotiation', 'won', owner, owner)).toBe(false);
-    expect(buyerStageAllowed('contacted', 'lost', owner, owner)).toBe(false);
+    expect(buyerStageAllowed('contacted', 'lost', owner, owner)).toBe(true);
+    expect(buyerStageAllowed('contacted', 'lost', stranger, owner)).toBe(false);
   });
 
   it('denies foreign or unassigned leads', () => {
@@ -89,13 +89,6 @@ describe('buyer forward-only rule', () => {
 });
 
 describe('lost gating', () => {
-  it('restricts lost to owner/admin', () => {
-    expect(lostRequiresAdmin('owner')).toBe(false);
-    expect(lostRequiresAdmin('admin')).toBe(false);
-    expect(lostRequiresAdmin('buyer')).toBe(true);
-    expect(lostRequiresAdmin('')).toBe(true);
-  });
-
   it('requires a non-blank lost reason', () => {
     expect(stageFieldGate('lost', { lostReason: 'went solar with competitor' })).toBeNull();
     expect(stageFieldGate('lost', { lostReason: null })).toBe('a lost reason is required');

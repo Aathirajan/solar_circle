@@ -2,6 +2,10 @@
 import { Suspense, useEffect, useState } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { browserClient } from '@/lib/supabase/browser';
+import { AFTER_SIGN_IN, NEXT_COOKIE, readNext, safeNext } from '@/lib/next-path';
+
+const cookie = (value: string, maxAge: number) => { document.cookie = `${NEXT_COOKIE}=${encodeURIComponent(value)}; path=/; max-age=${maxAge}; samesite=lax${window.location.protocol === 'https:' ? '; secure' : ''}`; };
+const savedNext = () => readNext(document.cookie.split('; ').find((c) => c.startsWith(`${NEXT_COOKIE}=`))?.slice(NEXT_COOKIE.length + 1));
 
 /**
  * Invite links arrive with the session after the # (see app/auth/callback). Store it and move on.
@@ -11,6 +15,10 @@ function LinkSignIn() {
   const params = useSearchParams();
   const fromLink = params.get('from') === 'link';
   const [failed, setFailed] = useState(params.get('e') === 'auth');
+  const next = params.get('next');
+  // The email link opens a new page, so where they were going waits in a cookie for an hour. It is
+  // only read back through safeNext, so it can never lead to another site.
+  useEffect(() => { const to = safeNext(next); if (to) cookie(to, 3600); }, [next]);
   useEffect(() => {
     if (!fromLink) return;
     const hash = new URLSearchParams(window.location.hash.slice(1));
@@ -18,7 +26,7 @@ function LinkSignIn() {
     window.history.replaceState(null, '', '/login');
     if (!access_token || !refresh_token) { setFailed(true); return; }
     browserClient().auth.setSession({ access_token, refresh_token })
-      .then(({ error }) => { if (error) setFailed(true); else window.location.assign('/account'); }, () => setFailed(true));
+      .then(({ error }) => { if (error) setFailed(true); else { const to = savedNext() ?? AFTER_SIGN_IN; cookie('', 0); window.location.assign(to); } }, () => setFailed(true));
   }, [fromLink]);
   if (fromLink && !failed) return <p className="msg" role="status">Signing you in…</p>;
   if (!failed) return null;

@@ -11,7 +11,7 @@ export const metadata = { title: 'Brand kit · SolarCircle', robots: { index: fa
 /** Our side of every proposal: logo, colours, contact details, standard rates. */
 export default async function BrandPage() {
   const v = await crmViewer();
-  if (!v.userId) return <main className="wrap band"><h1>Brand kit</h1><p><Link href="/login">Sign in</Link> to set up your brand.</p></main>;
+  if (!v.userId) return <main className="wrap band"><h1>Brand kit</h1><p><Link href="/login?next=%2Fcrm%2Fbrand">Sign in</Link> to set up your brand.</p></main>;
   const loaded = v.orgId
     ? await Promise.all([savedBrandKit(v.orgId), getOrgMembership(v.userId, v.orgId)]).catch((e) => { console.error(e); return null; })
     : null;

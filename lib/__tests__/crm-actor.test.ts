@@ -16,9 +16,10 @@ import { requireLeadAccess } from '../../lib/lead-access';
 import { crmViewer } from '../../lib/workspace';
 import {
   assignLead,
+  changeStatus,
   convertLeadToProject,
   logActivity,
-  saveLead,
+  recordCall,
   saveOpportunity,
   setLeadStage,
 } from '../../app/crm/actions';
@@ -192,17 +193,19 @@ describe('role gates live in the action layer', () => {
   it('buyers cannot move foreign leads', async () => {
     const { rpc } = stubDb({ memberRole: 'buyer', leadOwner: STRANGER });
     await expect(setLeadStage(fd({ org_id: ORG, lead_id: LEAD, stage: 'contacted' }))).rejects.toThrow(
-      'assigned leads',
+      'a teammate is working on this lead',
     );
     expect(rpc).not.toHaveBeenCalled();
   });
 
-  it('buyers cannot set lost', async () => {
-    const { rpc } = stubDb({ memberRole: 'buyer', leadOwner: SESSION });
-    await expect(
-      setLeadStage(fd({ org_id: ORG, lead_id: LEAD, stage: 'lost', lost_reason: 'no budget' })),
-    ).rejects.toThrow('only owners or admins set lost');
-    expect(rpc).not.toHaveBeenCalled();
+  it('buyers can set lost on their own lead, and only there', async () => {
+    const lost = { org_id: ORG, lead_id: LEAD, stage: 'lost', lost_reason: 'no budget' };
+    const own = stubDb({ memberRole: 'buyer', leadOwner: SESSION });
+    await setLeadStage(fd(lost));
+    expect(own.rpcCalls[0]).toMatchObject({ fn: 'crm_set_stage', params: { p_stage: 'lost', p_lost_reason: 'no budget' } });
+    const other = stubDb({ memberRole: 'buyer', leadOwner: STRANGER });
+    await expect(setLeadStage(fd(lost))).rejects.toThrow('a teammate');
+    expect(other.rpc).not.toHaveBeenCalled();
   });
 
   it('buyers cannot self-assign opportunities to someone else', async () => {
@@ -316,20 +319,64 @@ describe('saving needs a seat on the lead, and a workspace rather than a company
     await expect(saveOpportunity(fd({ org_id: ORG, facility_lead_id: '42' }))).rejects.toThrow('not subscribed');
     expect(rpc).not.toHaveBeenCalled();
   });
+});
 
-  it('saveLead files the lead in the personal workspace, assigned to the caller', async () => {
-    const { rpcCalls } = stubDb({ memberRole: 'owner', rpcData: { opportunity_id: 'o1', created: true } });
-    vi.mocked(crmViewer).mockResolvedValue({
-      userId: SESSION, email: 'solo@example.in', isAdmin: false, orgId: ORG, orgName: null, personal: true, pincodes: new Set<string>(),
-    });
-    expect(await saveLead(42)).toEqual({ ok: true, created: true });
-    expect(rpcCalls[0].params).toMatchObject({ p_org_id: ORG, p_facility_lead_id: 42, p_assigned_to: SESSION });
+describe('one-step call and status', () => {
+  const OPP = '44444444-4444-4444-4444-444444444444';
+  const solo = { userId: SESSION, email: 'solo@example.in', isAdmin: false, orgId: ORG, orgName: null, personal: true, pincodes: new Set<string>() };
+  const lead = (o: Record<string, unknown> = {}) => ({ stage: 'contacted', contact_id: null, expected_value_inr: null, expected_close_on: null, owner_id: SESSION, ...o });
+  const started = { opportunity_id: OPP, lead_id: LEAD, created: true, archived: false, moved: true };
+  beforeEach(() => { vi.mocked(crmViewer).mockResolvedValue(solo); });
+
+  it('starts a new lead on its first call, in the session workspace, whatever the form says', async () => {
+    const { rpcCalls } = stubDb({ memberRole: 'owner', rpcData: started });
+    await recordCall(fd({ facility_lead_id: '42', org_id: STRANGER, outcome: 'no_answer', follow_up_on: '2026-12-20' }));
+    expect(rpcCalls.map((c) => c.fn).slice(0, 3)).toEqual(['crm_save_opportunity', 'crm_convert_opportunity', 'crm_log_call']);
+    expect(rpcCalls.every((c) => c.params.p_org_id === ORG)).toBe(true);
+    expect(rpcCalls[1].params.p_idempotency_key).toBe(`lead-for:${OPP}`);
+    expect(rpcCalls[2].params.p_lead_id).toBe(LEAD);
   });
-
-  it('saveLead reports failures as values, so the browser can show them', async () => {
-    vi.mocked(crmViewer).mockResolvedValue({
-      userId: null, email: null, isAdmin: false, orgId: null, orgName: null, pincodes: new Set<string>(),
-    });
-    expect(await saveLead(42)).toEqual({ ok: false, error: 'sign in first' });
+  it('a form with a mistake starts nothing', async () => {
+    const { rpc } = stubDb({ memberRole: 'owner', rpcData: started });
+    await expect(recordCall(fd({ facility_lead_id: '42' }))).rejects.toThrow(/required/);
+    await expect(changeStatus(fd({ facility_lead_id: '42', stage: 'lost' }))).rejects.toThrow(/required/);
+    await expect(recordCall(fd({ outcome: 'connected' }))).rejects.toThrow('lead not found');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it('a lead in a pincode they do not hold cannot be started', async () => {
+    const { rpc } = stubDb({ memberRole: 'owner', rpcData: started });
+    vi.mocked(requireLeadAccess).mockRejectedValueOnce(new Error('not subscribed to this pincode'));
+    await expect(recordCall(fd({ facility_lead_id: '42', outcome: 'connected' }))).rejects.toThrow('not subscribed');
+    expect(rpc).not.toHaveBeenCalled();
+  });
+  it('a member cannot start a lead saved for someone else', async () => {
+    const { rpcCalls } = stubDb({ memberRole: 'buyer', rpcData: { ...started, created: false } });
+    await expect(recordCall(fd({ facility_lead_id: '42', outcome: 'connected' }))).rejects.toThrow('a teammate');
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['crm_save_opportunity']);
+  });
+  it('saves what a status needs before changing it, and asks when it is missing', async () => {
+    const a = stubDb({ memberRole: 'owner', leadRow: lead() });
+    await expect(changeStatus(fd({ lead_id: LEAD, stage: 'qualified' }))).rejects.toThrow('contact name is required');
+    expect(a.rpc).not.toHaveBeenCalled();
+    const b = stubDb({ memberRole: 'owner', leadRow: lead() });
+    await changeStatus(fd({ lead_id: LEAD, stage: 'qualified', contact_name: 'Ravi', contact_phone: '98400 12345' }));
+    expect(b.rpcCalls.map((c) => c.fn)).toEqual(['crm_add_lead_contact', 'crm_set_stage']);
+  });
+  it('wins through closing and the project conversion, for managers only', async () => {
+    const ready = lead({ stage: 'proposal', contact_id: 'c', expected_value_inr: 5, expected_close_on: '2026-12-30' });
+    const buyer = stubDb({ memberRole: 'buyer', leadRow: ready });
+    await expect(changeStatus(fd({ lead_id: LEAD, stage: 'won' }))).rejects.toThrow('only owners or admins');
+    expect(buyer.rpc).not.toHaveBeenCalled();
+    const { rpcCalls } = stubDb({ memberRole: 'owner', leadRow: { ...ready, stage: 'negotiation' } });
+    await changeStatus(fd({ lead_id: LEAD, stage: 'won' }));
+    expect(rpcCalls.map((c) => c.fn)).toEqual(['crm_convert_lead_to_project']);
+  });
+  it('does nothing when the status is already set, and refuses a teammate\'s lead', async () => {
+    const same = stubDb({ memberRole: 'owner', leadRow: lead() });
+    expect(await changeStatus(fd({ lead_id: LEAD, stage: 'contacted' }))).toEqual({ stage: 'contacted' });
+    expect(same.rpc).not.toHaveBeenCalled();
+    const other = stubDb({ memberRole: 'buyer', leadRow: lead({ owner_id: STRANGER }) });
+    await expect(changeStatus(fd({ lead_id: LEAD, stage: 'lost', lost_reason: 'x' }))).rejects.toThrow('a teammate');
+    expect(other.rpc).not.toHaveBeenCalled();
   });
 });

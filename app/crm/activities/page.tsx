@@ -41,8 +41,7 @@ async function ActivityList({ orgId, type }: { orgId: string; type: string | nul
   if (items.length === 0) {
     return (
       <p className="note">
-        {type ? 'Nothing of this type yet.' : 'No activities yet.'} Log the
-        first one from a lead or opportunity.
+        {type ? 'Nothing of this type yet.' : 'Nothing yet.'} Calls and status changes appear here.
       </p>
     );
   }
@@ -61,7 +60,7 @@ export default async function ActivitiesPage({
       <main className="wrap band">
         <h1>Activity</h1>
         <p>
-          <Link href="/login">Sign in</Link> to view your activity.
+          <Link href="/login?next=%2Fcrm%2Factivities">Sign in</Link> to view your activity.
         </p>
       </main>
     );
@@ -81,7 +80,7 @@ export default async function ActivitiesPage({
   return (
     <main className="wrap band crm-page">
       <p className="crumb">
-        <Link href="/crm">← Pipeline</Link> · <Link href="/crm/tasks">Open follow-ups</Link>
+        <Link href="/crm">Today</Link>
       </p>
       <h1>Activity · {v.personal ? 'My workspace' : v.orgName || 'Your company'}</h1>
       <div className="chips" role="group" aria-label="Filter by activity type">

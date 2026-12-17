@@ -1,7 +1,7 @@
 import ActionForm from '@/components/ActionForm';
 import { dealForm } from '../../form-actions';
 
-/** Deal value and expected close: what the Proposal stage asks for. */
+/** Deal value and expected close: what the Quote sent status asks for. */
 export default function DealForm({ orgId, leadId, value, closeOn }: { orgId: string; leadId: string; value: number | null; closeOn: string | null }) {
   return (
     <ActionForm action={dealForm} className="stack">

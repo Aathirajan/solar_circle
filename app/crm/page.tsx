@@ -1,161 +1,69 @@
 import Link from 'next/link';
-import { crmViewer } from '../../lib/workspace';
-import { authClient } from '../../lib/supabase/server';
-import { CRM_STAGE_LABEL, isCrmStage } from '../../lib/crm-stages';
-import CrmPageHead from './_components/ui/CrmPageHead';
-import { crmName, type OppEmbed } from '../../lib/crm-names';
-import { oneSolar, summarizeCalls, type CallRow } from '../../lib/crm-solar';
-import { bucketFollowup } from './_components/activity/followups';
-import ActionForm from '@/components/ActionForm';
-import { startLeadForm } from './form-actions';
+import { CRM_STAGES, CRM_STAGE_LABEL } from '@/lib/crm-stages';
+import { db } from '@/lib/supabase/admin';
+import { crmMe, loadWork, phonesFor, teamNames } from '@/lib/work-leads';
+import { buildQueue } from '@/lib/work-leads-pure';
+import { crmViewer } from '@/lib/workspace';
+import { CrmFailed, CrmSignIn } from './_components/ui/CrmGate';
+import LeadList from './_components/work/LeadList';
 
 export const dynamic = 'force-dynamic';
+export const metadata = { title: 'Today · SolarCircle', robots: { index: false } };
 
-type Opportunity = {
-  id: string;
-  facility_lead_id: number | null;
-  snapshot: OppEmbed['snapshot'];
-  status: string;
-  est_kwp: number | null;
-  est_value_inr: number | null;
-  created_at: string | null;
-};
+const SHOWN = 10;
 
-type Lead = {
-  id: string;
-  stage: string;
-  owner_id: string | null;
-  created_at: string | null;
-  opportunities: OppEmbed | null;
-  crm_solar: { interest: string | null } | null;
-};
+async function load(v: Awaited<ReturnType<typeof crmViewer>>, everyone: boolean) {
+  const [leads, me, team] = await Promise.all([loadWork(v), crmMe(v.userId!, v.orgId), teamNames(v.orgId, v.personal)]);
+  const q = buildQueue(leads, me, everyone);
+  const due = q.due.slice(0, 50), retry = q.retry.slice(0, SHOWN), fresh = q.fresh.slice(0, SHOWN);
+  const phones = await phonesFor(v, [...due, ...retry, ...fresh]);
+  return { leads, me, team, q, due, retry, phones, fresh };
+}
 
-/** S2: org pipeline overview. Reads go through the authenticated client so RLS enforces tenant boundaries; failures render as errors (fail closed), never as empty pipeline. */
-export default async function CrmPage() {
+function Group({ title, all, href, shown, children }: { title: string; all: number; href: string; shown: number; children: React.ReactNode }) {
+  if (shown === 0) return null;
+  return <section><div className="sec-h"><h2>{title}</h2>{all > shown && <Link href={href}>See all {all.toLocaleString('en-IN')}</Link>}</div>{children}</section>;
+}
+
+/** Today: who to call, in order. Promised follow-ups, people not reached yet, then new companies. */
+export default async function TodayPage({ searchParams }: { searchParams: Promise<{ team?: string }> }) {
   const v = await crmViewer();
-  if (!v.userId) {
-    return (
-      <main className="wrap band">
-        <h1>CRM</h1>
-        <p>
-          <Link href="/login">Sign in</Link> to view your pipeline.
-        </p>
-      </main>
-    );
-  }
-  if (!v.orgId) {
-    return (
-      <main className="wrap band">
-        <h1>CRM</h1>
-        <p className="note">Your CRM could not be opened just now. Reload the page; if it keeps happening, contact SolarCircle.</p>
-      </main>
-    );
-  }
+  if (!v.userId) return <CrmSignIn title="Today" next="/crm" />;
+  if (!v.orgId) return <CrmFailed title="Today" />;
+  const everyone = (await searchParams).team === '1';
+  const d = await load(v, everyone).catch((e: unknown) => { console.error(`Today could not load: ${e instanceof Error ? e.message : e}`); return null; });
+  if (!d) return <CrmFailed title="Today" />;
+  if (d.leads.length === 0) return <NoLeads userId={v.userId} isAdmin={v.isAdmin} held={[...v.pincodes]} />;
 
-  const client = await authClient();
-  const [{ data: opps, error: oppErr }, { data: leads, error: leadErr }, { data: acts }] = await Promise.all([
-    client
-      .from('opportunities')
-      .select('id, facility_lead_id, snapshot, status, est_kwp, est_value_inr, created_at')
-      .eq('org_id', v.orgId)
-      .is('archived_at', null)
-      .order('created_at', { ascending: false })
-      .limit(100),
-    client
-      .from('crm_leads')
-      .select('id, stage, owner_id, created_at, opportunities!opportunity_id(facility_lead_id, snapshot), crm_solar(interest)')
-      .eq('org_id', v.orgId)
-      .is('archived_at', null)
-      .order('created_at', { ascending: false })
-      .limit(200),
-    client.from('crm_activities').select('lead_id, type, outcome, occurred_at, due_at')
-      .eq('org_id', v.orgId).is('archived_at', null).not('lead_id', 'is', null)
-      .or('type.eq.call,and(type.eq.followup,done_at.is.null)')
-      .order('occurred_at', { ascending: false }).limit(1000),
-  ]);
-  if (oppErr || leadErr) {
-    console.error(`CRM overview read failed: ${(oppErr || leadErr)?.message}`);
-    return (
-      <main className="wrap band">
-        <h1>CRM</h1>
-        <p className="err" role="alert">Your CRM could not be loaded. Reload the page to try again.</p>
-      </main>
-    );
-  }
-
-  const opportunities = ((opps || []) as Opportunity[]).filter((o) => o && typeof o.id === 'string');
-  const activeLeads = ((leads || []) as unknown as Lead[]).filter((l) => l && typeof l.id === 'string');
-  const activity = (acts || []) as (CallRow & { type: string; due_at: string | null })[];
-  const calls = summarizeCalls(activity.filter((a) => a.type === 'call'));
-  const leadIds = new Set(activeLeads.map((l) => l.id));
-  // One per lead, so each number matches the filtered list it opens.
-  const due = new Set(activity.filter((a) => a.type === 'followup' && leadIds.has(a.lead_id!) && ['overdue', 'due-today'].includes(bucketFollowup(a.due_at))).map((a) => a.lead_id)).size;
-  const todo: [string, number, string][] = [
-    ['Not called yet', activeLeads.filter((l) => !calls.has(l.id)).length, '/crm/leads?calls=none'],
-    ['Called, not reached', activeLeads.filter((l) => calls.has(l.id) && !calls.get(l.id)!.spoke).length, '/crm/leads?calls=unreached'],
-    ['Follow-ups due', due, '/crm/leads?calls=due'],
-    ['Very interested', activeLeads.filter((l) => oneSolar(l.crm_solar)?.interest === 'hot').length, '/crm/leads?interest=hot'],
-  ];
-  const byStage = new Map<string, number>();
-  for (const l of activeLeads) byStage.set(l.stage, (byStage.get(l.stage) ?? 0) + 1);
-
+  const { leads, q, phones, me, team } = d;
+  const list = { phones, v, me, team };
   return (
-    <main className="wrap band">
-      <CrmPageHead title={`Pipeline · ${v.personal ? 'My workspace' : v.orgName || 'Your company'}`}
-        description="Companies you saved, and the leads you are working."
-        actions={<><Link className="btn" href="/crm/pipeline">Open pipeline board</Link><Link className="btn" href="/">Find leads</Link></>} />
-      <h2>Today</h2>
-      <div className="metrics metrics-link" aria-label="What needs doing">
-        {todo.map(([label, n, href]) => <Link key={label} href={href}><b>{n}</b><span>{label}</span></Link>)}
-      </div>
-      <h2>Stages</h2>
-      <div className="metrics metrics-link metrics-7" aria-label="Leads by stage">
-        {['new', 'contacted', 'qualified', 'proposal', 'negotiation', 'won', 'lost'].map((stage) => (
-          <Link key={stage} href={`/crm/leads?stage=${stage}`}>
-            <b>{byStage.get(stage) ?? 0}</b>
-            <span>{isCrmStage(stage) ? CRM_STAGE_LABEL[stage] : stage}</span>
-          </Link>
-        ))}
-      </div>
-      <div className="two">
-        <section>
-          <div className="sec-h" style={{ marginTop: 0 }}><h2>Saved companies ({opportunities.length})</h2></div>
-          {opportunities.length === 0 ? (
-            <p className="panel note">Nothing saved yet. Open a territory and press Save to CRM on a lead.</p>
-          ) : (
-            <div className="scroll"><table className="stack-t">
-              <thead><tr><th>Company</th><th>Status</th><th>Next</th></tr></thead>
-              <tbody>{opportunities.map((o) => (
-                <tr key={o.id}>
-                  <td data-l="Company">{o.facility_lead_id != null ? <Link href={`/leads/${o.facility_lead_id}`}>{crmName(o, o.id)}</Link> : '—'}</td>
-                  <td data-l="Status"><span className="badge">{o.status}</span></td>
-                  <td data-l="Next"><span style={{ display: 'inline-flex', gap: 8, flexWrap: 'wrap' }}>
-                    {(o.status === 'saved' || o.status === 'pursuing') && <ActionForm action={startLeadForm}>
-                      <input type="hidden" name="org_id" value={v.orgId!} /><input type="hidden" name="opportunity_id" value={o.id} />
-                      <input type="hidden" name="owner_id" value={v.userId!} /><button className="btn small">Start lead</button></ActionForm>}
-                    {o.facility_lead_id != null && <Link className="btn small" href={`/leads/${o.facility_lead_id}/proposal`}>Proposal</Link>}
-                  </span></td>
-                </tr>))}</tbody>
-            </table></div>
-          )}
-        </section>
-        <section>
-          <div className="sec-h" style={{ marginTop: 0 }}><h2>Active leads ({activeLeads.length})</h2><Link className="note" href="/crm/leads">All leads →</Link></div>
-          {activeLeads.length === 0 ? (
-            <p className="panel note">No active leads. Press Start lead on a saved company to begin.</p>
-          ) : (
-            <div className="scroll"><table className="stack-t">
-              <thead><tr><th>Lead</th><th>Stage</th><th>Owner</th></tr></thead>
-              <tbody>{activeLeads.map((l) => (
-                <tr key={l.id}>
-                  <td data-l="Lead"><Link href={`/crm/leads/${l.id}`}>{crmName(l.opportunities, l.id)}</Link></td>
-                  <td data-l="Stage"><span className="badge">{isCrmStage(l.stage) ? CRM_STAGE_LABEL[l.stage] : l.stage}</span></td>
-                  <td data-l="Owner">{l.owner_id === v.userId ? 'you' : l.owner_id ? 'assigned' : 'unassigned'}</td>
-                </tr>))}</tbody>
-            </table></div>
-          )}
-        </section>
-      </div>
+    <main className="wrap band crm-page">
+      <header className="pagehead"><div><h1>Today</h1>
+        <p className="lede">{q.due.length > 0 ? `${q.due.length} follow-up${q.due.length === 1 ? '' : 's'} due. Start at the top.` : d.retry.length > 0 ? 'No follow-ups due. Try the people you could not reach.' : d.fresh.length > 0 ? 'No follow-ups due. Call some new companies.' : 'Nothing to call today.'}</p></div>
+        {Object.keys(team).length > 1 && <div className="chips"><Link className="chip" aria-current={!everyone ? 'true' : undefined} href="/crm">My leads</Link><Link className="chip" aria-current={everyone ? 'true' : undefined} href="/crm?team=1">Whole team</Link></div>}
+      </header>
+      <Group title="Follow-ups due" all={q.due.length} shown={d.due.length} href="/crm/leads?calls=due"><LeadList leads={d.due} {...list} /></Group>
+      <Group title="Try again" all={q.retry.length} shown={d.retry.length} href="/crm/leads?calls=unreached"><LeadList leads={d.retry} {...list} /></Group>
+      <Group title="New companies to call" all={q.fresh.length} shown={d.fresh.length} href="/crm/leads?stage=new&calls=none"><LeadList leads={d.fresh} {...list} /></Group>
+      {leads.some((l) => l.leadId) && <section><div className="sec-h"><h2>Leads by status</h2><Link href="/crm/activities">Recent activity</Link></div>
+        <div className="metrics metrics-link metrics-7">{CRM_STAGES.map((s) => <Link key={s} href={`/crm/leads?stage=${s}`}><b>{leads.filter((l) => l.stage === s).length.toLocaleString('en-IN')}</b><span>{CRM_STAGE_LABEL[s]}</span></Link>)}</div></section>}
+    </main>
+  );
+}
+
+/** First visit. One thing to do, or where an earlier request stands. */
+async function NoLeads({ userId, isAdmin, held }: { userId: string; isAdmin: boolean; held: string[] }) {
+  const { data: asked, error } = await db().from('reservation_requests').select('pincode').eq('user_id', userId).eq('status', 'new').order('created_at', { ascending: false }).limit(5);
+  if (error) console.error(`reservation lookup failed: ${error.message}`);
+  const pins = [...new Set((asked || []).map((r) => r.pincode as string))];
+  return (
+    <main className="wrap band narrow">
+      <h1>{held.length ? 'Your leads are being prepared' : pins.length ? 'We have your request' : 'Choose a pincode to get leads'}</h1>
+      <p className="lede">{held.length ? `There are no verified leads in ${held.join(', ')} yet. They appear here as soon as they are checked.`
+        : pins.length ? `You asked for ${pins.join(', ')}. The companies to call appear here once it is yours.`
+          : 'Each pincode comes with its verified factory rooftops. Once you have one, the companies to call appear here.'}</p>
+      <p><a className="btn primary" href="/#territories">{pins.length || held.length ? 'See other pincodes' : 'Choose a pincode'}</a>{isAdmin && <> <Link className="btn" href="/admin">Open admin</Link></>}</p>
     </main>
   );
 }

@@ -17,8 +17,7 @@ export type ContactOption = {
  * lead via the `linkContact` server action. The parent passes ONLY active
  * (archived_at IS NULL) same-org contacts — archived/merged contacts are
  * never offered, and the `crm_link_contact` RPC rejects them regardless.
- * Buyers may link only to their assigned leads: the parent pre-checks
- * `owner_id === session` and passes `canLink`.
+ * Members may link only to their own leads: the parent checks and passes `canLink`.
  */
 export default function ContactPicker({
   orgId,
@@ -77,7 +76,7 @@ export default function ContactPicker({
       {currentContactId ? (
         <p className="note">Currently linked: {contacts.find((c) => c.id === currentContactId)?.display_name ?? 'a contact'}.</p>
       ) : (
-        <p className="note">No contact linked yet. Link one to move this lead to Qualified.</p>
+        <p className="note">No contact linked yet. Link one before moving this lead to Interested.</p>
       )}
       <p>
         <label htmlFor="cp-search">Search contacts</label>

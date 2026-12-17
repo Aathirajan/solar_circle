@@ -43,6 +43,7 @@ describe('next step', () => {
     expect(nextStep({ stage: 'contacted', calls: spoke, solar: { interest: 'hot', monthly_bill_inr: 1 }, hasContact: false })).toMatch(/contact/);
     expect(nextStep({ stage: 'qualified', calls: spoke, solar: { interest: 'hot', monthly_bill_inr: 1 }, hasContact: true })).toMatch(/site visit/);
     expect(nextStep({ stage: 'qualified', calls: spoke, solar: { interest: 'not_interested' }, hasContact: true })).toMatch(/Lost/);
+    expect(nextStep({ stage: 'proposal', calls: spoke, solar: { interest: 'hot' }, hasContact: false })).toMatch(/Follow up on the quote/);
   });
   it('continues to commissioning after the sale and keeps TNPDCL in capitals', () => {
     expect(nextStep({ stage: 'won', solar: null, hasContact: true })).toBe('Project won. Next: agreement signed.');

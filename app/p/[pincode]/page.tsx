@@ -3,13 +3,17 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { pincode as getPin, pincodeLeads, pincodeRoofs } from '@/lib/data';
-import { getViewer, canSeePincode } from '@/lib/viewer';
+import { canSeePincode } from '@/lib/viewer';
+import { crmViewer } from '@/lib/workspace';
+import { crmMe, loadWork, phonesFor } from '@/lib/work-leads';
+import { loginHref } from '@/lib/next-path';
 import { OTHER_SITE_KM, kmBetween, tidyAddress } from '@/lib/territory';
 import { mwp, gwh, num, GRADE_COLOR } from '@/lib/format';
 import PinMap from '@/components/PinMap';
 import ReserveForm from '@/components/ReserveForm';
 import LeadBadges from '@/components/LeadBadges';
-import SaveOpportunityButton from '@/app/crm/_components/save/SaveOpportunityButton';
+import LeadActions from '@/app/crm/_components/work/LeadActions';
+import { actLead } from '@/app/crm/_components/work/LeadList';
 import { db } from '@/lib/supabase/admin';
 import { enqueue } from '@/app/admin/pipeline-actions';
 import { isTrial, liveFilter } from '@/lib/seats-pure';
@@ -32,12 +36,18 @@ export async function generateMetadata({ params }: { params: Promise<{ pincode: 
 export default async function PincodePage({ params }: { params: Promise<{ pincode: string }> }) {
   const { pincode } = await params;
   if (!/^\d{6}$/.test(pincode)) notFound();
-  const [p, v] = await Promise.all([getPin(pincode), getViewer()]);
+  const [p, v] = await Promise.all([getPin(pincode), crmViewer()]);
   if (!p) notFound();
   const full = canSeePincode(v, pincode);
   // Row-level lead data is subscriber-only: anonymous and non-subscribed visitors
   // get aggregates, prices and the reserve path, but no lead rows at all.
   const [leads, roofs] = await Promise.all([full ? pincodeLeads(pincode, 500) : Promise.resolve([]), pincodeRoofs(pincode)]);
+  // Status and numbers for the same rows. If this read fails the list still shows, without the buttons.
+  const work = full && v.userId ? await (async () => {
+    const list = await loadWork(v, pincode);
+    const [me, phones] = await Promise.all([crmMe(v.userId!, v.orgId), phonesFor(v, list)]);
+    return { me, phones, byLead: new Map(list.map((l) => [l.facilityId, l])) };
+  })().catch((e: unknown) => { console.error(`pincode status failed: ${e instanceof Error ? e.message : e}`); return null; }) : null;
   const lastJob = v.isAdmin ? (await db().from('pipeline_queue').select('id, status, stage, finished_at, updated_at').eq('pincode', pincode).order('created_at', { ascending: false }).limit(1)).data?.[0] : null;
   const { data: seats } = await db().from('subscriptions').select('seat, org_id, price_monthly, ends_on').eq('pincode', pincode).eq('status', 'active').or(liveFilter());
   const mine = v.orgId ? (seats || []).find((x) => x.org_id === v.orgId) : undefined;
@@ -87,13 +97,13 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
       {full ? (<>
       <div className="sec-h"><h2>All {leads.length} verified leads</h2>
         <p className="provkey"><span><span className="tag meas">Meas</span>roof footprint, detected</span><span><span className="tag est">Est</span>kWp and kWh/yr are planning estimates</span></p></div>
-      <div className="scroll"><table className="stack-t"><thead><tr><th>Lead</th><th>Grade</th><th>Activity</th><th className="n">Roof sq ft</th><th className="n">kWp est.</th><th className="n">kWh/yr est.</th><th>Checks</th><th>CRM</th></tr></thead>
+      <div className="scroll"><table className="stack-t"><thead><tr><th>Lead</th><th>Grade</th><th>Activity</th><th className="n">Roof sq ft</th><th className="n">kWp est.</th><th className="n">kWh/yr est.</th><th>Checks</th><th>Call and status</th></tr></thead>
         <tbody>{leads.map((l) => (
           <tr key={l.lead_id}>
             <td data-l="Lead"><><Link href={`/leads/${l.lead_id}`}><b>{l.enterprise_name || 'Name not on Udyam'}</b></Link><span className="sub" style={{ whiteSpace: 'normal' }}>{l.address && tidyAddress(l.address)}</span>{elsewhere.has(l.lead_id) && <span className="badge warn">Roof is at another site</span>}</></td>
             <td data-l="Grade">{l.verified_grade}</td><td data-l="Activity">{l.activity}</td>
             <td className="n" data-l="Roof sq ft">{l.roof_sqft ? num(l.roof_sqft) : '–'}</td><td className="n" data-l="kWp">{l.planning_kwp ? num(l.planning_kwp) : '–'}</td>
-            <td className="n" data-l="kWh/yr">{l.planning_kwp ? num(yearlyKwh(l.planning_kwp)) : '–'}</td><td data-l="Checks"><LeadBadges l={l} /></td><td data-l="CRM"><SaveOpportunityButton signedIn={!!v.userId} facilityLeadId={l.lead_id} /></td>
+            <td className="n" data-l="kWh/yr">{l.planning_kwp ? num(yearlyKwh(l.planning_kwp)) : '–'}</td><td data-l="Checks"><LeadBadges l={l} /></td><td data-l="Status">{(() => { const w = work?.byLead.get(l.lead_id); return w && work ? <LeadActions lead={actLead(w)} phones={work.phones.get(w.key) ?? []} me={work.me} href={`/leads/${l.lead_id}`} /> : <Link href={`/leads/${l.lead_id}`}>Open</Link>; })()}</td>
           </tr>))}
           {!leads.length && <tr className="empty-row"><td colSpan={8}>No verified leads in this pincode yet.</td></tr>}</tbody></table></div>
       </>) : null}
@@ -101,7 +111,7 @@ export default async function PincodePage({ params }: { params: Promise<{ pincod
       {!full && <section id="reserve" className="two panel" style={{ marginTop: 28 }}>
         <div><h2>Reserve {p.pincode} to see its leads</h2><p>You get every verified lead in this pincode, with roof data, capacity estimates and company checks. Leave your details and we will call you with the price.</p>
           {v.userId ? <p className="note">You are signed in, but your account has no seat on {p.pincode} yet.</p>
-            : <p className="note">Already have a seat? <Link href="/login">Sign in</Link> to see every lead.</p>}</div>
+            : <p className="note">Already have a seat? <Link href={loginHref(`/p/${p.pincode}`)}>Sign in</Link> to see every lead.</p>}</div>
         <ReserveForm pincode={p.pincode} />
       </section>}
     </main>
