@@ -11,3 +11,6 @@ next-env.d.ts
 # Design skill: local tool, 39 MB. Restore with `npx skills install` (skills-lock.json)
 .claude/skills/
 .taste-skill/
+
+# Lead lists for sale: contact details, never commit or deploy
+/*_leads.csv

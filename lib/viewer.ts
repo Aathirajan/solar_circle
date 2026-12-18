@@ -1,5 +1,6 @@
 import 'server-only';
 import { cache } from 'react';
+import { unstable_rethrow } from 'next/navigation';
 import { authClient } from './supabase/server';
 import { db } from './supabase/admin';
 import { isUniqueViolation } from './authz-pure';
@@ -40,6 +41,7 @@ export const getViewer = cache(async (): Promise<Viewer> => {
   try {
     ({ data: { user } } = await (await authClient()).auth.getUser());
   } catch (e) {
+    unstable_rethrow(e); // Next's own "render this per request" signal, not an outage
     console.error(
       `auth lookup failed: ${e instanceof Error ? e.message : e}`
     );

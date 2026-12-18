@@ -13,3 +13,6 @@ tsconfig.tsbuildinfo
 /supabase/
 /.github/
 *.md
+
+# Lead lists for sale: contact details, never commit or deploy
+/*_leads.csv
